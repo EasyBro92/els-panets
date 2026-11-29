@@ -1298,7 +1298,7 @@
     let fdy = 0;
     const normal = !SPECIALS[kind] && !isPower(kind);
     if (!oldRules && normal && food && score >= 10 && itemRng() < 0.35) fdy = (itemRng() < 0.5 ? -1 : 1) * (gap / 2 - 34);
-    cols.push({ x, gapY: y, gap, passed: false, food, kind, eaten: false, bob: itemRng() * 6, pull: 0, fdy, place: worldOn() ? MUNDO.ROUTE[placeTo].col : placeTo, girl: kind === "novia" ? randomGirl() : null });
+    cols.push({ x, gapY: y, gap, passed: false, food, kind, eaten: false, bob: itemRng() * 6, pull: 0, fdy, place: worldOn() ? MUNDO.ROUTE[placeTo].col : placeTo, flag: placeFlag(), girl: kind === "novia" ? randomGirl() : null });
     // fila de tres empanadillas pequeñas entre esta columna y la siguiente, un poco apartada
     // del camino recto: riesgo a cambio de premio. Solo si los dos huecos están a una altura
     // parecida, para que dé tiempo a ir y volver.
@@ -2859,8 +2859,10 @@
     ctx.lineWidth = 2;
     ctx.strokeStyle = "#5e4630";
     // arriba, un tronco con pinchos que cuelga (05/11/2026); abajo, la columna de siempre
+    colFlag = c.flag || placeFlag();
     drawSpikyBranch(c, x, top);
     drawBottomColumn(c.place || 0, x, bot, gt);
+    colFlag = null;
     // de noche se oscurecen con el resto
     if (n > 0.05) {
       ctx.fillStyle = `rgba(20,26,62,${n * 0.5})`;
@@ -2890,7 +2892,7 @@
   }
   function drawBottomColumn(place, x, bot, gt) {
     const y0 = bot + CAP_H, h = gt - y0 + 2, w = COL_W + CAP_OUT * 2, cx = x - CAP_OUT;
-    const flag = () => drawFlagBand(x + 1, y0, COL_W - 2, FLAG_H, flagOf(selectedChar()));
+    const flag = () => drawFlagBand(x + 1, y0, COL_W - 2, FLAG_H, colFlag || placeFlag());
     if (place === 1) {
       // playa: tronco de palmera con sus anillos y las hojas arriba con dos cocos
       const g = ctx.createLinearGradient(x, 0, x + COL_W, 0);
@@ -3001,8 +3003,8 @@
       ctx.beginPath(); ctx.moveTo(2, 0); ctx.lineTo(17, 0); ctx.stroke();
       ctx.restore();
     }
-    // bandera del personaje atada al tronco
-    drawFlagBand(x + 1, end - FLAG_H - 4, COL_W - 2, FLAG_H, flagOf(selectedChar()));
+    // bandera del sitio atada al tronco
+    drawFlagBand(x + 1, end - FLAG_H - 4, COL_W - 2, FLAG_H, colFlag || placeFlag());
     // anillo de madera y corona de pinchos hacia abajo, en el sitio del capitel
     const w = COL_W + CAP_OUT * 2, cx = x - CAP_OUT;
     ctx.fillStyle = "#6b4321"; ctx.strokeStyle = "#3b2414"; ctx.lineWidth = 2;
@@ -3018,10 +3020,15 @@
     }
   }
 
-  // Cada personaje lleva la bandera de su tierra en las columnas
+  // Cada personaje tiene la bandera de su tierra (la del ranking por países)
   const FLAG_H = 12;
   const FLAGS = { blanco: "ve", maykel: "ve", gris: "ve", deportista: "ec", maria: "cat", polo: "cat", nuria: "cat", perro: "cat", chaqueta: "do", pamela: "hn" };
   const flagOf = (def) => FLAGS[def.id] || def.flag || "ve";
+  // 29/11/2026: las columnas llevan la bandera del sitio por el que se pasa, no la del personaje.
+  // En la vuelta al mundo, la del país del tramo (en Brasil, la de Brasil); en la historia, la de
+  // la tierra de cada mundo (la del amigo que se rescata allí). Cada columna guarda la suya al salir.
+  const placeFlag = () => (level ? FLAGS[(WORLDS[level.w] || WORLDS[0]).friend] || "ve" : worldOn() ? MUNDO.ROUTE[placeTo].id : "ve");
+  let colFlag = null;
   function drawFlagBand(x, y, w, h, f) {
     if (!FLAG_NAMES[f] && WORLD_SET.has(f)) { drawWorldBand(x, y, w, h, f); return; }
     const band = (c, y0, hh) => { ctx.fillStyle = c; ctx.fillRect(x, y + y0, w, hh); };
@@ -3066,8 +3073,8 @@
     ctx.strokeStyle = "#5e4630";
     ctx.lineWidth = 2;
     ctx.stroke();
-    // bandera del personaje junto al fuste (03/11/2026)
-    drawFlagBand(x + 1, isTop ? y - FLAG_H : y + CAP_H, COL_W - 2, FLAG_H, flagOf(selectedChar()));
+    // bandera del sitio junto al fuste (03/11/2026; del sitio desde el 29/11/2026)
+    drawFlagBand(x + 1, isTop ? y - FLAG_H : y + CAP_H, COL_W - 2, FLAG_H, colFlag || placeFlag());
     // moldura
     ctx.strokeStyle = "rgba(94,70,48,0.5)";
     ctx.lineWidth = 1.5;
@@ -6300,7 +6307,7 @@
     charName: (id) => { const c = CHARACTERS.find((x) => x.id === id); return !c ? id : c.custom ? (c.name ? niceName(c.name) : "Tu personaje") : c.name ? niceName(c.name) : "El gris"; },
     sfx: (n) => { try { if (snd[n]) snd[n](); } catch (e) {} },
     // Ajustes (16/11/2026)
-    VERSION: 42,
+    VERSION: 43,
     settings: () => ({ volMusica: musicOn ? Math.round(musicVol * 100) : 0, volEfectos: sfxOn ? Math.round(sfxVol * 100) : 0, ahorro: saveOn, calma: calmOn, musica: musicOn, efectos: sfxOn, vibracion: vibraOn, destellos: softFlash, calidadBaja: lowQ, descanso: restOn, nombre: store.get(NAME_KEY, "") || "", mejor: best }),
     setMusic: (on) => { setMusic(on); if (on) startMusic(); },
     setSfx,
