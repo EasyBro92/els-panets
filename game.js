@@ -1298,7 +1298,7 @@
     let fdy = 0;
     const normal = !SPECIALS[kind] && !isPower(kind);
     if (!oldRules && normal && food && score >= 10 && itemRng() < 0.35) fdy = (itemRng() < 0.5 ? -1 : 1) * (gap / 2 - 34);
-    cols.push({ x, gapY: y, gap, passed: false, food, kind, eaten: false, bob: itemRng() * 6, pull: 0, fdy, place: worldOn() ? MUNDO.ROUTE[placeTo].col : placeTo, flag: placeFlag(), girl: kind === "novia" ? randomGirl() : null });
+    cols.push({ x, gapY: y, gap, passed: false, food, kind, eaten: false, bob: itemRng() * 6, pull: 0, fdy, place: worldOn() ? MUNDO.ROUTE[placeTo].col : placeTo, cty: worldOn() ? placeTo : -1, flag: placeFlag(), girl: kind === "novia" ? randomGirl() : null });
     // fila de tres empanadillas pequeñas entre esta columna y la siguiente, un poco apartada
     // del camino recto: riesgo a cambio de premio. Solo si los dos huecos están a una altura
     // parecida, para que dé tiempo a ir y volver.
@@ -2860,6 +2860,19 @@
     ctx.strokeStyle = "#5e4630";
     // arriba, un tronco con pinchos que cuelga (05/11/2026); abajo, la columna de siempre
     colFlag = c.flag || placeFlag();
+    // 29/11/2026: en la vuelta al mundo, los pilares de cada país (pilares.js), arriba y abajo
+    const cty = c.cty != null ? c.cty : worldOn() ? placeTo : -1, PIL = window.ElsPanetsPilares;
+    if (cty >= 0 && PIL) {
+      PIL.draw(ctx, cty, x, top, bot, gt, canvas.width / LW, n);
+      drawFlagBand(x + 1, bot + CAP_H, COL_W - 2, FLAG_H, colFlag);
+      drawFlagBand(x + 1, top - CAP_H - FLAG_H, COL_W - 2, FLAG_H, colFlag);
+      if (n > 0.05) {
+        ctx.fillStyle = `rgba(20,26,62,${n * 0.5})`;
+        ctx.fillRect(x + 1, bot + CAP_H, COL_W - 2, FLAG_H); ctx.fillRect(x + 1, top - CAP_H - FLAG_H, COL_W - 2, FLAG_H);
+      }
+      colFlag = null;
+      return;
+    }
     drawSpikyBranch(c, x, top);
     drawBottomColumn(c.place || 0, x, bot, gt);
     colFlag = null;
@@ -5951,6 +5964,22 @@
   const SHEET = QS.has("hoja");
   function drawSheet() {
     ctx.fillStyle = "#9fd6ea"; ctx.fillRect(0, 0, LW, LH);
+    // ?hoja=pilares: los pilares de los quince países de la vuelta al mundo
+    if (QS.get("hoja") === "pilares" && MUNDO && window.ElsPanetsPilares) {
+      const ch = Math.floor(LH / 3), k = canvas.width / LW;
+      MUNDO.ROUTE.forEach((r, i) => {
+        const cx = (i % 5) * 80, cy = Math.floor(i / 5) * ch;
+        ctx.save(); ctx.beginPath(); ctx.rect(cx, cy, 80, ch); ctx.clip(); ctx.translate(cx, cy);
+        ctx.fillStyle = i % 2 ? "#a8dcef" : "#9fd6ea"; ctx.fillRect(0, 0, 80, ch);
+        ctx.fillStyle = "#7cc25a"; ctx.fillRect(0, ch - 14, 80, 14);
+        const top = 70, bot = 150;
+        window.ElsPanetsPilares.draw(ctx, i, 7, top, bot, ch - 14, k, 0);
+        drawFlagBand(8, bot + CAP_H, COL_W - 2, FLAG_H, r.id); drawFlagBand(8, top - CAP_H - FLAG_H, COL_W - 2, FLAG_H, r.id);
+        ctx.restore();
+        text(r.name.length > 12 ? r.id.toUpperCase() : r.name, cx + 40, cy + 110, 10, "#3b2414");
+      });
+      return;
+    }
     // ?hoja=banderas: las cinco banderas de las columnas, en grande
     if (QS.get("hoja") === "banderas") {
       ["ve", "ec", "cat", "do", "hn"].forEach((f, i) => {
@@ -6307,7 +6336,7 @@
     charName: (id) => { const c = CHARACTERS.find((x) => x.id === id); return !c ? id : c.custom ? (c.name ? niceName(c.name) : "Tu personaje") : c.name ? niceName(c.name) : "El gris"; },
     sfx: (n) => { try { if (snd[n]) snd[n](); } catch (e) {} },
     // Ajustes (16/11/2026)
-    VERSION: 43,
+    VERSION: 44,
     settings: () => ({ volMusica: musicOn ? Math.round(musicVol * 100) : 0, volEfectos: sfxOn ? Math.round(sfxVol * 100) : 0, ahorro: saveOn, calma: calmOn, musica: musicOn, efectos: sfxOn, vibracion: vibraOn, destellos: softFlash, calidadBaja: lowQ, descanso: restOn, nombre: store.get(NAME_KEY, "") || "", mejor: best }),
     setMusic: (on) => { setMusic(on); if (on) startMusic(); },
     setSfx,

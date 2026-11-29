@@ -2,6 +2,7 @@ index.html
 style.css
 calle.js
 mundo.js
+pilares.js
 famosos.js
 premium.js
 cuenta.js

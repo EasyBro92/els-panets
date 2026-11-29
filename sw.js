@@ -1,4 +1,4 @@
-const CACHE = "els-panets-v43";
+const CACHE = "els-panets-v44";
 const FILES = [
   "./",
   "./index.html",
@@ -11,6 +11,7 @@ const FILES = [
   "./style.css",
   "./calle.js",
   "./mundo.js",
+  "./pilares.js",
   "./famosos.js",
   "./premium.js",
   "./cuenta.js",
