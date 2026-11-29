@@ -5907,15 +5907,18 @@
     const a = Math.min(clamp(t / 0.4, 0, 1), clamp(placeBanner / 0.6, 0, 1));
     ctx.save();
     ctx.globalAlpha = a;
-    const y = LH * 0.34 + (1 - easeOut(t / 0.4)) * 14;
-    const P = placeDef(placeTo), sea = worldOn() && P.sea && placeFrom !== placeTo ? P.sea : "";
-    ctx.font = "28px " + FONT;
-    const fs = Math.min(28, (28 * 270) / Math.max(1, ctx.measureText(P.name).width));
-    ctx.fillStyle = "rgba(40,24,12,0.55)";
-    roundRect(LW / 2 - 150, y - 34, 300, P.city ? 84 : 66, 20); ctx.fill();
-    text(sea ? "Cruzando " + sea + ", rumbo a" : "Bienvenidos a", LW / 2, y - 15, 15, "#ffe7a3");
-    text(P.name, LW / 2, y + 12, fs, "#fff", "#3b2414", 6);
-    if (P.city) text(P.city, LW / 2, y + 37, 15, "#fff");
+    // 29/11/2026: etiqueta pequeña de una línea bajo el marcador (antes un cartel grande en medio)
+    const busy = (rival && rival.live) || HUD_POWERS.some(hudOn); // si hay poderes o rival, debajo de ellos
+    const y = (busy ? 204 : 158) + (1 - easeOut(t / 0.4)) * 5;
+    const P = placeDef(placeTo), sea = worldOn() && P.sea && placeFrom !== placeTo;
+    const s = (sea ? "Rumbo a " : "") + P.name + (P.city ? " · " + P.city : "");
+    ctx.font = "14px " + FONT;
+    const fs = Math.min(14, (14 * 250) / Math.max(1, ctx.measureText(s).width));
+    ctx.font = fs + "px " + FONT;
+    const w = ctx.measureText(s).width + 22;
+    ctx.fillStyle = "rgba(40,24,12,0.45)";
+    roundRect(LW / 2 - w / 2, y - 11, w, 22, 11); ctx.fill();
+    text(s, LW / 2, y + 1, fs, "#fff");
     ctx.restore();
   }
 
@@ -6336,7 +6339,7 @@
     charName: (id) => { const c = CHARACTERS.find((x) => x.id === id); return !c ? id : c.custom ? (c.name ? niceName(c.name) : "Tu personaje") : c.name ? niceName(c.name) : "El gris"; },
     sfx: (n) => { try { if (snd[n]) snd[n](); } catch (e) {} },
     // Ajustes (16/11/2026)
-    VERSION: 44,
+    VERSION: 45,
     settings: () => ({ volMusica: musicOn ? Math.round(musicVol * 100) : 0, volEfectos: sfxOn ? Math.round(sfxVol * 100) : 0, ahorro: saveOn, calma: calmOn, musica: musicOn, efectos: sfxOn, vibracion: vibraOn, destellos: softFlash, calidadBaja: lowQ, descanso: restOn, nombre: store.get(NAME_KEY, "") || "", mejor: best }),
     setMusic: (on) => { setMusic(on); if (on) startMusic(); },
     setSfx,
