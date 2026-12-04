@@ -676,8 +676,9 @@
   function claimDaily() {
     const st = dailyState();
     if (st.claimed) return null;
-    let n = DAILY[st.idx], item = null;
+    let n = DAILY[st.idx] * (xmas ? 2 : 1), item = null; // por Navidad, el doble
     if (st.idx === 6) { if (!owned.g_corona) { owned.g_corona = 1; saveOwned(); setWear("gorro", "g_corona"); item = "g_corona"; } else n += 30; }
+    if (xmasBigDay()) n += 100; // Navidad y Reyes: regalo gordo
     addHucha(n);
     const old = readJSON(DAILY_KEY);
     store.set(DAILY_KEY, JSON.stringify({ last: dayStr(new Date()), streak: st.streak, prot: st.saved ? Date.now() : old.prot || 0 }));
@@ -694,6 +695,33 @@
     if (!w) { w = Object.assign({}, d, { hat: HAT(g, HAT_COLORS[g] || "#e63946") }); lookCache.set(k, w); }
     return w;
   }
+
+  // ---------- Navidad (04/12/2026): del 1 de diciembre al 6 de enero ----------
+  // Nieve suave, suelo nevado, luces fijas en los pilares, gorro de Papá Noel y regalo diario doble.
+  // En el ordenador se puede forzar con ?navidad=1 (o quitar con ?navidad=0).
+  const XMAS_Q = QS.get("navidad");
+  function xmasNow() {
+    if (XMAS_Q != null) return XMAS_Q !== "0";
+    const d = new Date(), m = d.getMonth();
+    return m === 11 || (m === 0 && d.getDate() <= 6);
+  }
+  const xmas = xmasNow();
+  const xmasBigDay = () => { if (!xmas) return false; const d = new Date(); return (d.getMonth() === 11 && d.getDate() === 25) || (d.getMonth() === 0 && d.getDate() === 6); };
+  const xmasSeason = () => { const d = new Date(); return String(d.getMonth() === 11 ? d.getFullYear() : d.getFullYear() - 1); };
+  // el gorro de Papá Noel se regala (te lo quedas) y se pone solo una vez por temporada;
+  // se puede cambiar cuando quieras. Pasado Reyes vuelve el gorro que llevabas.
+  let xmasGifted = false; // para decírselo en el primer regalo
+  (function xmasHat() {
+    if (xmas) {
+      if (wear.nav === xmasSeason()) return;
+      owned.g_papanoel = 1; saveOwned(); xmasGifted = true;
+      wear.navPrev = wear.gorro || null; wear.nav = xmasSeason(); wear.gorro = "g_papanoel";
+    } else if (wear.nav) {
+      if (wear.gorro === "g_papanoel") wear.gorro = wear.navPrev || null;
+      delete wear.nav; delete wear.navPrev;
+    } else return;
+    store.set(WEAR_KEY, JSON.stringify(wear)); lookCache.clear();
+  })();
 
   const CHAR_KEY = "elsPanetsCharacter";
   let charIndex = Math.max(0, CHARACTERS.findIndex((c) => c.id === store.get(CHAR_KEY, "gris")));
@@ -2808,11 +2836,17 @@
   }
   function drawGroundOf(pal, G) {
     const y = groundTop(), n = pal.night;
-    // césped
-    ctx.fillStyle = nightTint(G.grass, n);
+    // césped (por Navidad, nevado, con montoncitos que van con el suelo)
+    ctx.fillStyle = nightTint(xmas ? "#f3f7fc" : G.grass, n);
     ctx.fillRect(0, y, LW, 10);
-    ctx.fillStyle = nightTint(G.grass2, n);
+    ctx.fillStyle = nightTint(xmas ? "#cfdcea" : G.grass2, n);
     ctx.fillRect(0, y + 8, LW, 3);
+    if (xmas) {
+      ctx.fillStyle = nightTint("#f3f7fc", n);
+      ctx.beginPath();
+      for (let x = -(scroll % 30) - 15; x < LW + 30; x += 30) { ctx.moveTo(x + 16, y + 2); ctx.ellipse(x, y + 2, 16, 4, 0, 0, Math.PI * 2); }
+      ctx.fill();
+    }
     // acera de baldosas (juntas suaves, poco contraste: no marea)
     ctx.fillStyle = nightTint(G.tile, n);
     ctx.fillRect(0, y + 11, LW, 34);
@@ -2871,6 +2905,7 @@
         ctx.fillRect(x + 1, bot + CAP_H, COL_W - 2, FLAG_H); ctx.fillRect(x + 1, top - CAP_H - FLAG_H, COL_W - 2, FLAG_H);
       }
       colFlag = null;
+      if (xmas) drawXmasLights(x, top, bot, gt, n);
       return;
     }
     drawSpikyBranch(c, x, top);
@@ -2882,6 +2917,72 @@
       ctx.fillRect(x - CAP_OUT - 1, -4, COL_W + CAP_OUT * 2 + 2, top + 2);
       ctx.fillRect(x - CAP_OUT - 1, bot - 1, COL_W + CAP_OUT * 2 + 2, gt - bot + 3);
     }
+    if (xmas) drawXmasLights(x, top, bot, gt, n);
+  }
+
+  // ---------- Navidad: nieve que cae despacio y luces fijas en los pilares (04/12/2026) ----------
+  // Nada parpadea: la nieve no cambia de brillo y las luces están siempre encendidas
+  // (de noche brillan más, poco a poco, con el resto del cielo).
+  const XSNOW = Array.from({ length: 44 }, () => ({ x: Math.random() * LW, y: Math.random(), r: 1.1 + Math.random() * 1.9, v: 13 + Math.random() * 15, p: Math.random() * 6 }));
+  function drawXmasSnow(pal) {
+    if (calmOn) return;
+    const gt = groundTop(), t = worldT, m = lowQ ? 22 : XSNOW.length;
+    ctx.fillStyle = nightTint("#ffffff", pal.night * 0.5);
+    ctx.globalAlpha = 0.85;
+    ctx.beginPath();
+    for (let i = 0; i < m; i++) {
+      const f = XSNOW[i], y = (f.y * gt + t * f.v) % gt;
+      const x = ((((f.x - scroll * 0.12 * f.r + Math.sin(t * 0.5 + f.p) * 7) % (LW + 10)) + LW + 10) % (LW + 10)) - 5;
+      ctx.moveTo(x + f.r, y); ctx.arc(x, y, f.r, 0, Math.PI * 2);
+    }
+    ctx.fill();
+    ctx.globalAlpha = 1;
+  }
+  // una tira de luces que da la vuelta al pilar; se pinta una vez y se repite como un papel pintado
+  const XL_W = 66, XL_H = 58, XL_COLS = ["#ff4646", "#ffd23f", "#46d873", "#4aa8ff", "#ff6fd0"];
+  const XL_T = [0.1, 0.3, 0.5, 0.7, 0.9];
+  let xlTiles = null;
+  function xmasTiles() {
+    const S = canvas.width / LW;
+    if (xlTiles && xlTiles.S === S) return xlTiles;
+    xlTiles = { S, light: null, glow: null };
+    const mk = () => { const cv = document.createElement("canvas"); cv.width = Math.ceil(XL_W * S); cv.height = Math.ceil(XL_H * S); const c = cv.getContext("2d"); c.scale(S, S); return [cv, c]; };
+    const [lc, l] = mk(), [gc, g] = mk();
+    // el cable: de arriba a la izquierda a abajo a la derecha, un poco caído
+    const P0 = [2, 4], C = [32, 26], P2 = [64, 40];
+    const at = (t) => [(1 - t) * (1 - t) * P0[0] + 2 * (1 - t) * t * C[0] + t * t * P2[0], (1 - t) * (1 - t) * P0[1] + 2 * (1 - t) * t * C[1] + t * t * P2[1]];
+    l.strokeStyle = "#1f4a2a"; l.lineWidth = 1.3; l.lineCap = "round";
+    l.beginPath(); l.moveTo(P0[0], P0[1]); l.quadraticCurveTo(C[0], C[1], P2[0], P2[1]); l.stroke();
+    XL_T.forEach((t, i) => {
+      const [bx, by] = at(t), col = XL_COLS[i];
+      // halo (va aparte para que de noche se vea más)
+      const rg = g.createRadialGradient(bx, by + 4, 0, bx, by + 4, 10);
+      rg.addColorStop(0, col + "aa"); rg.addColorStop(1, col + "00");
+      g.fillStyle = rg; g.fillRect(bx - 10, by - 6, 20, 20);
+      // casquillo y bombilla
+      l.fillStyle = "#2c3a2c"; l.fillRect(bx - 1.3, by - 0.5, 2.6, 2.4);
+      l.fillStyle = col; l.beginPath(); l.ellipse(bx, by + 4.3, 2.4, 3.3, 0, 0, Math.PI * 2); l.fill();
+      l.fillStyle = "rgba(255,255,255,0.75)"; l.beginPath(); l.arc(bx - 0.8, by + 3.2, 0.9, 0, Math.PI * 2); l.fill();
+    });
+    const pat = (cv) => { const p = mainCtx.createPattern(cv, "repeat"); return p && p.setTransform ? p : null; };
+    xlTiles.light = pat(lc); xlTiles.glow = pat(gc);
+    return xlTiles;
+  }
+  const XL_M = typeof DOMMatrix === "function" ? new DOMMatrix() : null;
+  function xmasStrip(T, x, y0, y, h, a) {
+    if (h <= 4) return;
+    const S = T.S;
+    XL_M.a = 1 / S; XL_M.d = 1 / S; XL_M.b = XL_M.c = 0; XL_M.e = x; XL_M.f = y0;
+    if (a > 0.02) { T.glow.setTransform(XL_M); ctx.globalAlpha = a; ctx.fillStyle = T.glow; ctx.fillRect(x - 4, y, XL_W + 8, h); ctx.globalAlpha = 1; }
+    T.light.setTransform(XL_M); ctx.fillStyle = T.light; ctx.fillRect(x + 5, y, XL_W - 10, h);
+  }
+  function drawXmasLights(x, top, bot, gt, n) {
+    if (!XL_M) return;
+    const T = xmasTiles();
+    if (!T.light || !T.glow) return;
+    const a = 0.2 + 0.8 * n, gap = CAP_H + FLAG_H + 6;
+    xmasStrip(T, x, bot + gap, bot + gap, gt - bot - gap, a);          // abajo: desde la bandera hasta el suelo
+    xmasStrip(T, x, top - gap, 0, top - gap, a);                       // arriba: desde la bandera hasta el cielo
   }
 
   // La columna de abajo cambia con el lugar (17/11/2026). Ocupa siempre lo mismo
@@ -5115,6 +5216,26 @@
     foodImgUrl = cv.toDataURL();
     return foodImgUrl;
   }
+  // el regalo de Navidad del premio diario: caja roja con lazo dorado (04/12/2026)
+  let giftImgUrl = null;
+  function giftImg() {
+    if (giftImgUrl) return giftImgUrl;
+    const cv = document.createElement("canvas"); cv.width = cv.height = 96;
+    const c = cv.getContext("2d"), ol = "#5a1a10";
+    c.scale(2, 2); c.lineJoin = "round"; c.lineWidth = 2; c.strokeStyle = ol;
+    const box = (x, y, w, h, f) => { c.fillStyle = f; c.beginPath(); c.rect(x, y, w, h); c.fill(); c.stroke(); };
+    box(9, 22, 30, 21, "#d62828");                        // caja
+    c.fillStyle = "rgba(0,0,0,0.15)"; c.fillRect(10, 23, 8, 19);
+    box(6, 15, 36, 8, "#e63946");                         // tapa
+    box(21, 15, 6, 28, "#ffd23f");                        // cinta
+    c.fillStyle = "#ffd23f";                              // lazo
+    for (const s of [-1, 1]) {
+      c.beginPath(); c.moveTo(24, 15); c.bezierCurveTo(24 + s * 4, 4, 24 + s * 15, 5, 24 + s * 11, 14); c.closePath(); c.fill(); c.stroke();
+    }
+    c.beginPath(); c.arc(24, 14.5, 3, 0, Math.PI * 2); c.fill(); c.stroke();
+    giftImgUrl = cv.toDataURL();
+    return giftImgUrl;
+  }
 
   // ---------- Interfaz ----------
   function button(b, label, main, size) {
@@ -5214,6 +5335,7 @@
     g.addColorStop(0, "#fff3b0"); g.addColorStop(0.45, "#ffc93c"); g.addColorStop(1, "#f08a24");
     ctx.fillStyle = g;
     ctx.fillText("ELS PANETS", 0, 0);
+    if (xmas) text("¡Feliz Navidad!", 0, -46, 20, "#d62828", "#ffffff", 5);
     ctx.restore();
   }
 
@@ -5689,6 +5811,7 @@
     drawSky(pal);
     if (!lowQ) drawClouds(pal);
     drawScenery(pal);
+    if (xmas) drawXmasSnow(pal);
     for (let i = 0; i < cols.length; i++) drawColumn(cols[i], pal.night);
     for (let i = 0; i < cols.length; i++) {
       const c = cols[i];
@@ -6273,6 +6396,7 @@
     hucha: () => hucha, owned: () => owned, wear: () => wear, setWear, rollBox, randomPrize,
     boxOdds, boxComplete, boxSureIn,
     dailyState, claimDaily, drawPrizeTo, foodImg,
+    xmas: () => xmas, xmasBigDay, giftImg, xmasGift: () => xmasGifted, // Navidad (04/12/2026)
     // misiones, logros, tienda de mejoras (17/11/2026)
     on: (ev, f) => (listeners[ev] = listeners[ev] || []).push(f),
     addHucha: (n) => { if (n > 0) addHucha(n); },
@@ -6339,7 +6463,7 @@
     charName: (id) => { const c = CHARACTERS.find((x) => x.id === id); return !c ? id : c.custom ? (c.name ? niceName(c.name) : "Tu personaje") : c.name ? niceName(c.name) : "El gris"; },
     sfx: (n) => { try { if (snd[n]) snd[n](); } catch (e) {} },
     // Ajustes (16/11/2026)
-    VERSION: 45,
+    VERSION: 46,
     settings: () => ({ volMusica: musicOn ? Math.round(musicVol * 100) : 0, volEfectos: sfxOn ? Math.round(sfxVol * 100) : 0, ahorro: saveOn, calma: calmOn, musica: musicOn, efectos: sfxOn, vibracion: vibraOn, destellos: softFlash, calidadBaja: lowQ, descanso: restOn, nombre: store.get(NAME_KEY, "") || "", mejor: best }),
     setMusic: (on) => { setMusic(on); if (on) startMusic(); },
     setSfx,

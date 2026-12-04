@@ -377,13 +377,17 @@
   function openDaily() {
     const st = EP.dailyState();
     dailyDone = st.claimed;
+    // 04/12/2026: por Navidad, un regalo cada día con el doble de panets
+    const nav = EP.xmas && EP.xmas(), mult = nav ? 2 : 1, icon = nav ? EP.giftImg() : EP.foodImg();
+    $("dailyTitle").textContent = nav ? "Regalo de Navidad" : "Premio diario";
     $("dailySub").textContent = st.saved ? "¡Tu protector de racha te ha salvado el día que faltaste! Racha: " + st.streak + " días" : st.lost ? "Perdiste la racha de " + st.lost + " días. No pasa nada: ¡empiezas de nuevo!" : "Racha: " + st.streak + (st.streak === 1 ? " día" : " días");
     $("dailyDays").innerHTML = EP.DAILY.map((n, i) => {
       const cls = i < st.idx || (st.claimed && i === st.idx) ? "past" : i === st.idx ? "today" : "";
-      return `<div class="dDay ${cls}"><small>Día ${i + 1}</small>${i === 6 ? '<canvas width="80" height="80" data-p="g_corona"></canvas>' : '<img alt="" src="' + EP.foodImg() + '">'}<b>+${n}</b></div>`;
+      return `<div class="dDay ${cls}"><small>Día ${i + 1}</small>${i === 6 ? '<canvas width="80" height="80" data-p="g_corona"></canvas>' : '<img alt="" src="' + icon + '">'}<b>+${n * mult}</b></div>`;
     }).join("");
     paintPrizes($("dailyDays"));
-    dailyMsg.textContent = st.idx === 6 ? "¡Hoy toca la corona de la racha!" : "Vuelve cada día: el premio crece y el día 7 te llevas la corona.";
+    dailyMsg.textContent = st.idx === 6 ? "¡Hoy toca la corona de la racha!" : nav && EP.xmasBigDay() ? "¡Hoy es un día especial: tu regalo trae 100 panets más!" : nav ? "Por Navidad, cada día un regalo con el doble de panets." : "Vuelve cada día: el premio crece y el día 7 te llevas la corona.";
+    if (nav && !st.claimed && EP.xmasGift && EP.xmasGift()) dailyMsg.textContent = "¡Te regalamos el gorro de Papá Noel, ya lo llevas puesto! " + dailyMsg.textContent;
     dailyBtn.textContent = st.claimed ? "Cerrar" : "¡Cógelo!";
     show($("dailyOverlay"));
   }
