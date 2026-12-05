@@ -84,11 +84,22 @@
   function resize() {
     const vw = window.innerWidth || LW, vh = window.innerHeight || 700;
     // hasta 1000 de alto: los móviles 20:9 y más largos se llenan sin bandas a los lados
-    LH = Math.round(Math.max(640, Math.min(1000, (LW * vh) / vw)));
-    const scale = Math.min(vw / LW, vh / LH);
-    const cssW = Math.floor(LW * scale), cssH = Math.floor(LH * scale);
-    canvas.style.width = cssW + "px";
-    canvas.style.height = cssH + "px";
+    const raw = (LW * vh) / vw, fill = raw >= 640 && raw <= 1000;
+    let cssW, cssH;
+    if (fill) {
+      // 05/12/2026: el lienzo ocupa la pantalla entera; antes el redondeo lo dejaba 1 px más
+      // corto y se veía una raya del fondo justo abajo del todo
+      canvas.style.width = "100%";
+      canvas.style.height = "100%";
+      const r = canvas.getBoundingClientRect();
+      cssW = r.width || vw; cssH = r.height || vh;
+    } else {
+      LH = Math.round(Math.max(640, Math.min(1000, raw)));
+      const scale = Math.min(vw / LW, vh / LH);
+      cssW = Math.floor(LW * scale); cssH = Math.floor(LH * scale);
+      canvas.style.width = cssW + "px";
+      canvas.style.height = cssH + "px";
+    }
     let dpr = window.devicePixelRatio || 1;
     if (lowQ) dpr = Math.min(dpr, 1.5);
     const maxPx = lowQ ? 700000 : 2600000; // tope de puntos del lienzo
@@ -96,6 +107,8 @@
     canvas.width = Math.round(cssW * dpr);
     canvas.height = Math.round(cssH * dpr);
     const k = canvas.width / LW;
+    // el alto del juego sale del lienzo real, para que se pinte hasta la última fila de puntos
+    if (fill) LH = Math.max(640, Math.min(1000, Math.ceil(canvas.height / k - 0.01)));
     ctx.setTransform(k, 0, 0, k, 0, 0);
     offCv.width = canvas.width; offCv.height = canvas.height;
     offCtx.setTransform(k, 0, 0, k, 0, 0);
@@ -6588,7 +6601,7 @@
     charName: (id) => { const c = CHARACTERS.find((x) => x.id === id); return !c ? id : c.custom ? (c.name ? niceName(c.name) : "Tu personaje") : c.name ? niceName(c.name) : "El gris"; },
     sfx: (n) => { try { if (snd[n]) snd[n](); } catch (e) {} },
     // Ajustes (16/11/2026)
-    VERSION: 49,
+    VERSION: 50,
     settings: () => ({ volMusica: musicOn ? Math.round(musicVol * 100) : 0, volEfectos: sfxOn ? Math.round(sfxVol * 100) : 0, ahorro: saveOn, calma: calmOn, musica: musicOn, efectos: sfxOn, vibracion: vibraOn, destellos: softFlash, calidadBaja: lowQ, descanso: restOn, nombre: store.get(NAME_KEY, "") || "", mejor: best }),
     setMusic: (on) => { setMusic(on); if (on) startMusic(); },
     setSfx,
