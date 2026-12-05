@@ -6,7 +6,7 @@
   const $ = (id) => document.getElementById(id);
   const EP = window.ElsPanets;
   const lb = () => window.TacoLeaderboard;
-  const overlays = ["creatorOverlay", "adminLoginOverlay", "adminOverlay", "boxOverlay", "dailyOverlay", "settingsOverlay", "progOverlay", "charsOverlay", "storyOverlay", "taleBox", "retosOverlay", "rtAccept", "rtShare", "rtTurn", "liveOverlay", "cuentaOverlay"].map($);
+  const overlays = ["creatorOverlay", "adminLoginOverlay", "adminOverlay", "boxOverlay", "dailyOverlay", "settingsOverlay", "progOverlay", "charsOverlay", "storyOverlay", "taleBox", "retosOverlay", "rtAccept", "rtShare", "rtTurn", "liveOverlay", "cuentaOverlay", "passOverlay"].map($);
   const show = (el) => el.classList.remove("hidden");
   const hide = (el) => el.classList.add("hidden");
   const esc = (s) => String(s == null ? "" : s).replace(/[<>&"']/g, "");
@@ -273,7 +273,7 @@
       list.map((p) => {
         const has = !!own[p.id], r = EP.RARITY[p.rar];
         return `<button type="button" class="bItem${has ? "" : " off"}${wearing === p.id ? " on" : ""}" data-w="${has ? p.id : ""}" ${has ? "" : "disabled"} style="border-color:${r.color}">
-          <canvas width="112" height="112" data-p="${p.id}"></canvas><span>${has ? esc(p.name) : p.rar === 3 ? "7 días de racha" : "?"}</span></button>`;
+          <canvas width="112" height="112" data-p="${p.id}"></canvas><span>${has ? esc(p.name) : p.rar === 3 ? esc(p.hint || "7 días de racha") : "?"}</span></button>`;
       }).join("");
     paintPrizes(boxItems);
   }
@@ -402,6 +402,22 @@
     }
     dailyBtn.textContent = "Cerrar";
   });
+
+  // ---------- Pasaporte (05/12/2026): un sello por cada país de la vuelta al mundo ----------
+  function openPass() {
+    const P = EP.passInfo(), R = EP.route();
+    $("passSub").textContent = "Sellos: " + P.count + " de " + P.total;
+    $("passGrid").innerHTML = R.map((r, i) => {
+      const has = !!P.s[r.id];
+      return `<div class="pStamp${has ? "" : " off"}"><canvas width="132" height="132" data-i="${i}"></canvas><span>${esc(r.name)}</span>${has ? "<small>" + esc(EP.dishName(i)) + "</small>" : ""}</div>`;
+    }).join("");
+    for (const cv of $("passGrid").querySelectorAll("canvas")) { const i = Number(cv.dataset.i); EP.drawStampTo(cv, i, !!P.s[R[i].id]); }
+    $("passMsg").textContent = P.lleno ? "¡Pasaporte completo! Ya diste la vuelta al mundo y llevas el salacot de explorador."
+      : "Cada país nuevo al que llegas: +" + EP.STAMP_PANETS + " panets. Con los " + P.total + " sellos: +" + EP.PASS_PANETS + " panets y el salacot de explorador.";
+    EP.passSeen();
+    show($("passOverlay"));
+  }
+  $("passClose").addEventListener("click", () => hide($("passOverlay")));
 
   // ---------- Ajustes (16/11/2026) ----------
   const setMain = $("setMain"), setPage = $("setPage"), setBack = $("setBack"), setTitle = $("setTitle");
@@ -565,7 +581,7 @@
   }
 
   window.ElsPanetsUI = {
-    openCreator, openAdmin, openBox, openDaily, openSettings, closeAll,
+    openCreator, openAdmin, openBox, openDaily, openSettings, closeAll, openPass,
     isOpen: () => overlays.some((el) => !el.classList.contains("hidden")),
   };
 })();

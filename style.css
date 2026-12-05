@@ -665,3 +665,12 @@ a.rtWa { display: block; text-decoration: none; text-align: center; box-sizing: 
 .setVol input::-moz-range-thumb { width: 22px; height: 22px; border-radius: 50%; border: 3px solid #3b2414; background: #ffd23f; }
 .setVol b { flex: 0 0 34px; text-align: right; font-weight: normal; color: #3b2414; }
 .setNameRow input:disabled { background: #f3e6cf; color: #6a5238; border-color: #d9c4a0; }
+
+/* 05/12/2026: pasaporte de la vuelta al mundo */
+.passCard { width: min(94vw, 380px); max-height: 94vh; overflow-y: auto; padding: 16px 14px 16px; background: #f6efe0; }
+.passGrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 8px 0 4px; }
+.pStamp { display: flex; flex-direction: column; align-items: center; background: #fffaf0; border: 2px solid #e3d3b5; border-radius: 12px; padding: 4px 2px 5px; color: #3b2414; }
+.pStamp canvas { width: 84px; height: 84px; }
+.pStamp span { font-size: 12px; line-height: 1.1; }
+.pStamp small { font-size: 10px; color: #8a5a2b; }
+.pStamp.off span { color: #b8a58a; }

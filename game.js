@@ -624,11 +624,12 @@
     ["g_fiesta", "gorro", "Gorro de fiesta", 0], ["g_flor", "gorro", "Flor", 0], ["g_cocinero", "gorro", "Gorro de cocinero", 0],
     ["g_cascos", "gorro", "Cascos", 1], ["g_orejas", "gorro", "Orejas de gato", 1], ["g_pirata", "gorro", "Sombrero pirata", 1], ["g_chistera", "gorro", "Chistera", 1], ["g_papanoel", "gorro", "Gorro de Papá Noel", 1],
     ["g_vikingo", "gorro", "Casco vikingo", 2], ["g_cuernos", "gorro", "Cuernos", 2], ["g_aureola", "gorro", "Aureola", 2],
-    ["g_corona", "gorro", "Corona de la racha", 3],
-  ].map(([id, kind, name, rar]) => ({ id, kind, name, rar }));
+    ["g_corona", "gorro", "Corona de la racha", 3, "7 días de racha"],
+    ["g_explorador", "gorro", "Salacot de explorador", 3, "Pasaporte completo"],
+  ].map(([id, kind, name, rar, hint]) => ({ id, kind, name, rar, hint }));
   const RARITY = [{ name: "Común", color: "#8a9bb0", w: 62 }, { name: "Rara", color: "#3b82f6", w: 30 }, { name: "Épica", color: "#a855f7", w: 8 }, { name: "Exclusiva", color: "#f5a300", w: 0 }];
   const HAT_COLORS = { fiesta: "#9b5de5", flor: "#ff6fa5", cocinero: "#ffffff", cascos: "#e63946", orejas: "#2a2a2e", pirata: "#1e1b1f", chistera: "#1e1b1f",
-    papanoel: "#d62828", vikingo: "#9aa0a8", cuernos: "#d62828", aureola: "#ffd23f", corona: "#f5c400" };
+    papanoel: "#d62828", vikingo: "#9aa0a8", cuernos: "#d62828", aureola: "#ffd23f", corona: "#f5c400", explorador: "#dcc38c" };
   function pickRarity() {
     let r = Math.random() * 100;
     for (let i = 0; i < 3; i++) { if (r < RARITY[i].w) return i; r -= RARITY[i].w; }
@@ -722,6 +723,34 @@
     } else return;
     store.set(WEAR_KEY, JSON.stringify(wear)); lookCache.clear();
   })();
+
+  // ---------- Pasaporte (05/12/2026) ----------
+  // En la vuelta al mundo, cada país al que llegas te pone un sello (se guarda para siempre).
+  // Cada sello nuevo da 25 panets; con los quince, 500 panets y el salacot de explorador.
+  const PASS_KEY = "elsPanetsPasaporte", STAMP_PANETS = 25, PASS_PANETS = 500;
+  let pass = readJSON(PASS_KEY);
+  if (!pass.s || typeof pass.s !== "object") pass.s = {};
+  let stampBanner = false; // el cartel del país dice «¡Sello nuevo!»
+  const passCount = () => (MUNDO ? MUNDO.ROUTE.filter((r) => pass.s[r.id]).length : 0);
+  function arrive(i) {
+    if (!MUNDO || !MUNDO.ROUTE[i]) return;
+    const id = MUNDO.ROUTE[i].id;
+    if (pass.s[id]) return;
+    pass.s[id] = todayKey();
+    pass.nuevos = (pass.nuevos || 0) + 1;
+    addHucha(STAMP_PANETS);
+    stampBanner = true; placeBanner = 3.2;
+    snd.record();
+    if (passCount() >= MUNDO.ROUTE.length && !pass.lleno) {
+      pass.lleno = 1;
+      addHucha(PASS_PANETS);
+      owned.g_explorador = 1; saveOwned(); setWear("gorro", "g_explorador"); lookCache.clear();
+      floaters.push({ x: LW / 2, y: LH * 0.42, txt: "¡PASAPORTE COMPLETO!", t: 0, size: 26, color: "#ffe066" });
+      emit("pasaporte", 1);
+    }
+    store.set(PASS_KEY, JSON.stringify(pass));
+    emit("sello", id);
+  }
 
   const CHAR_KEY = "elsPanetsCharacter";
   let charIndex = Math.max(0, CHARACTERS.findIndex((c) => c.id === store.get(CHAR_KEY, "gris")));
@@ -1230,7 +1259,7 @@
     pendingSpecial = false; photoPending = false; photoT = -1; camFlash = 0; girlfriend = null;
     powerT = {}; shield = false; shieldSafe = 0; sinceLastPower = 0; miniK = 1;
     lives = 0; combo = 0; runMaxCombo = 0; runPowers = 0; runPlaces = 0;
-    placeFrom = placeTo = level ? level.place : Math.floor(START_SCORE / PLACE_EVERY) % nPlaces(); placeT = 1; placeBanner = 0;
+    placeFrom = placeTo = level ? level.place : Math.floor(START_SCORE / PLACE_EVERY) % nPlaces(); placeT = 1; placeBanner = 0; stampBanner = false;
     if (worldOn()) MUNDO.reset(placeTo);
     distToSpawn = 0; lastGapY = groundTop() / 2 - gap / 2;
     newBest = false; medalPlayed = false;
@@ -1430,12 +1459,14 @@
     const pi = Math.floor(score / PLACE_EVERY) % nPlaces();
     if (pi !== placeTo && state === STATE.PLAY && !level) {
       placeFrom = placeT < 1 ? placeFrom : placeTo;
-      placeTo = pi; placeT = 0; placeBanner = 3.2;
+      placeTo = pi; placeT = 0; placeBanner = 3.2; stampBanner = false;
       if (worldOn()) MUNDO.cross(pi, scroll);
       snd.place();
       runPlaces++;
       emit("lugar", { i: pi, score });
     }
+    // pasaporte: el sello del país en el que estás (también el de salida, con el primer punto)
+    if (state === STATE.PLAY && worldOn() && !pass.s[MUNDO.ROUTE[placeTo].id]) arrive(placeTo);
     // la velocidad y el hueco los marca la curva de dificultad (speedAt y gapAt)
   }
 
@@ -1846,6 +1877,7 @@
       resume: { x: cx - 110, y: LH * 0.4 + 44, w: 220, h: 60 },
       pauseHome: { x: cx - 80, y: LH * 0.4 + 126, w: 160, h: 48 },
       rank: { x: LW - 36, y: 40, r: 22 },
+      pass: { x: LW - 92, y: 40, r: 22 }, // 05/12/2026: pasaporte (en el inicio)
       misiones: { x: LW - 92, y: 40, r: 22 },
       charY: LH * 0.31,
       prev: { x: cx - 118, y: LH * 0.31, r: 22 },
@@ -1891,6 +1923,7 @@
     // la rueda de ajustes: en el inicio y en la pausa
     if (p && (state === STATE.START || state === STATE.PAUSE) && inCircle(p, u.gear)) { snd.click(); if (window.ElsPanetsUI) window.ElsPanetsUI.openSettings(); return; }
     if (p && state === STATE.START && inCircle(p, u.cuenta)) { snd.click(); if (window.ElsPanetsCuenta) window.ElsPanetsCuenta.open(); return; }
+    if (p && state === STATE.START && MUNDO && inCircle(p, u.pass)) { snd.click(); if (window.ElsPanetsUI && window.ElsPanetsUI.openPass) window.ElsPanetsUI.openPass(); return; }
     if (p && (state === STATE.START || state === STATE.OVER) && inCircle(p, u.rank)) { snd.click(); showLeaderboard(); return; }
     if (p && state === STATE.OVER && inCircle(p, u.misiones) && window.ElsPanetsProgreso) { snd.click(); window.ElsPanetsProgreso.open(); return; }
 
@@ -5126,6 +5159,14 @@
       ctx.quadraticCurveTo(fx, top - 1, L - 5, top + 4); ctx.closePath(); ctx.fill(); ink();
       ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(fx, top - 4, 2.3, 0, Math.PI * 2); ctx.fill();
       ctx.strokeStyle = "#fff"; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(fx - 3, top - 0.5); ctx.lineTo(fx + 3, top - 2.5); ctx.moveTo(fx + 3, top - 0.5); ctx.lineTo(fx - 3, top - 2.5); ctx.stroke();
+    } else if (t === "explorador") {
+      // salacot: casco de explorador con ala, cinta marrón y botón arriba (05/12/2026)
+      const by = top + 3.5;
+      ctx.fillStyle = darken(c, 0.12); ctx.beginPath(); ctx.ellipse(fx, by, rx + 6.5, 3.4, 0, 0, Math.PI * 2); ctx.fill(); ink();
+      ctx.fillStyle = c; ctx.beginPath(); ctx.moveTo(fx - rx - 0.5, by); ctx.bezierCurveTo(fx - rx, top - 13, fx + rx, top - 13, fx + rx + 0.5, by); ctx.closePath(); ctx.fill(); ink();
+      ctx.fillStyle = "#6b4a2a"; ctx.fillRect(fx - rx + 0.3, by - 3.4, (rx - 0.3) * 2, 2.6);
+      ctx.fillStyle = lighten(c, 0.25); ctx.beginPath(); ctx.ellipse(fx - rx * 0.35, top - 5, rx * 0.3, 1.6, -0.4, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = c; ctx.beginPath(); ctx.arc(fx, top - 9, 1.7, 0, Math.PI * 2); ctx.fill(); ink(1);
     } else if (t === "papanoel") {
       ctx.fillStyle = c; ctx.beginPath(); ctx.moveTo(L - 1, top + 3); ctx.quadraticCurveTo(fx - 1, top - 16, R + 6, top - 5); ctx.lineTo(R + 1, top + 3); ctx.closePath(); ctx.fill(); ink();
       ctx.fillStyle = "#ffffff"; roundRect(L - 2, top + 0.5, R - L + 4, 5, 2.5); ctx.fill(); ink(1.3);
@@ -5888,7 +5929,17 @@
     }
     const u = ui();
     if (state === STATE.PLAY && runMode !== "directo") drawPauseButton(u.pause);
-    if (state === STATE.START && fontReady) { roundIcon(u.gear, iconGear); roundIcon(u.cuenta, iconCuenta); }
+    if (state === STATE.START && fontReady) {
+      roundIcon(u.gear, iconGear); roundIcon(u.cuenta, iconCuenta);
+      if (MUNDO) {
+        roundIcon(u.pass, iconPassport);
+        if (pass.nuevos) { // sellos nuevos que aún no has mirado
+          ctx.fillStyle = "#d63a32"; ctx.beginPath(); ctx.arc(u.pass.x + 16, u.pass.y - 15, 9, 0, Math.PI * 2); ctx.fill();
+          ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.stroke();
+          text(String(pass.nuevos), u.pass.x + 16, u.pass.y - 14, 13, "#fff");
+        }
+      }
+    }
     if ((state === STATE.START && fontReady) || state === STATE.OVER) {
       roundIcon(u.rank, iconTrophy);
       // misiones y logros, con un aviso rojo si hay algo que cobrar
@@ -6048,15 +6099,59 @@
     const busy = (rival && rival.live) || HUD_POWERS.some(hudOn); // si hay poderes o rival, debajo de ellos
     const y = (busy ? 204 : 158) + (1 - easeOut(t / 0.4)) * 5;
     const P = placeDef(placeTo), sea = worldOn() && P.sea && placeFrom !== placeTo;
-    const s = (sea ? "Rumbo a " : "") + P.name + (P.city ? " · " + P.city : "");
+    // 05/12/2026: si es la primera vez que llegas, el pasaporte se lleva el sello (en dorado)
+    const s = stampBanner ? "¡Sello nuevo! · " + P.name + " · +" + STAMP_PANETS : (sea ? "Rumbo a " : "") + P.name + (P.city ? " · " + P.city : "");
     ctx.font = "14px " + FONT;
     const fs = Math.min(14, (14 * 250) / Math.max(1, ctx.measureText(s).width));
     ctx.font = fs + "px " + FONT;
     const w = ctx.measureText(s).width + 22;
     ctx.fillStyle = "rgba(40,24,12,0.45)";
     roundRect(LW / 2 - w / 2, y - 11, w, 22, 11); ctx.fill();
-    text(s, LW / 2, y + 1, fs, "#fff");
+    text(s, LW / 2, y + 1, fs, stampBanner ? "#ffd23f" : "#fff");
     ctx.restore();
+  }
+
+  // ---------- Pasaporte: el sello de cada país y el icono del inicio (05/12/2026) ----------
+  const INKS = ["#c0392b", "#1f5fae", "#2f8a3e", "#7b3fa0", "#b8641c"];
+  // pinta el sello del país i en un lienzo (has: si ya lo tienes)
+  function drawStampTo(cv, i, has) {
+    const keep = ctx, k = cv.getContext("2d"), r = MUNDO && MUNDO.ROUTE[i];
+    if (!r) return;
+    k.setTransform(1, 0, 0, 1, 0, 0); k.clearRect(0, 0, cv.width, cv.height);
+    ctx = k;
+    try {
+      const z = cv.width / 120; ctx.scale(z, z); ctx.translate(60, 60);
+      if (!has) {
+        ctx.setLineDash([6, 5]); ctx.strokeStyle = "#c9b89a"; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.arc(0, 0, 50, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+        text("?", 0, 4, 44, "#c9b89a");
+        return;
+      }
+      const ink = INKS[i % INKS.length];
+      ctx.rotate(((i * 37) % 9 - 4) * 0.04); // cada sello, un poco torcido (siempre igual)
+      ctx.fillStyle = "rgba(255,255,255,0.6)"; ctx.beginPath(); ctx.arc(0, 0, 54, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = ink; ctx.lineWidth = 4.5; ctx.stroke();
+      ctx.lineWidth = 1.6; ctx.beginPath(); ctx.arc(0, 0, 47, 0, Math.PI * 2); ctx.stroke();
+      ctx.save(); ctx.translate(-22, -40); ctx.scale(44 / (COL_W - 2), 1); drawFlagBand(0, 0, COL_W - 2, FLAG_H, r.id); ctx.restore();
+      ctx.strokeStyle = ink; ctx.lineWidth = 1.2; ctx.strokeRect(-22, -40, 44, FLAG_H);
+      if (COMIDAS) COMIDAS.draw(ctx, i, 0, -9, 0, 1.0, false);
+      ctx.fillStyle = ink; roundRect(-46, 10, 92, 19, 6); ctx.fill();
+      const nm = r.name.toUpperCase();
+      ctx.font = fontOf(14);
+      text(nm, 0, 20.5, Math.min(14, (14 * 84) / Math.max(1, ctx.measureText(nm).width)), "#fff");
+      const d = String(pass.s[r.id] || "").split("-");
+      if (d.length === 3) text(d[2] + "·" + d[1] + "·" + d[0].slice(2), 0, 37, 11, ink);
+    } finally { ctx = keep; }
+  }
+  // el pasaporte cerrado: tapas granates con el globo dorado
+  function iconPassport() {
+    ctx.fillStyle = "#7a1f2b"; ctx.strokeStyle = "#3b2414"; ctx.lineWidth = 1.6;
+    roundRect(-8.5, -11, 17, 22, 2.5); ctx.fill(); ctx.stroke();
+    ctx.strokeStyle = "#ffd23f"; ctx.lineWidth = 1.3;
+    ctx.beginPath(); ctx.arc(0, -1.5, 4.8, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath(); ctx.ellipse(0, -1.5, 2, 4.8, 0, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(-4.8, -1.5); ctx.lineTo(4.8, -1.5); ctx.stroke();
+    ctx.fillStyle = "#ffd23f"; ctx.fillRect(-4, 6, 8, 1.4);
   }
 
   // Copia un cuadrado de la pantalla alrededor del personaje (lo que tiene delante)
@@ -6422,6 +6517,10 @@
     boxOdds, boxComplete, boxSureIn,
     dailyState, claimDaily, drawPrizeTo, foodImg,
     xmas: () => xmas, xmasBigDay, giftImg, xmasGift: () => xmasGifted, // Navidad (04/12/2026)
+    // pasaporte (05/12/2026)
+    passInfo: () => ({ s: pass.s, count: passCount(), total: MUNDO ? MUNDO.ROUTE.length : 0, lleno: !!pass.lleno, nuevos: pass.nuevos || 0 }),
+    passSeen: () => { if (pass.nuevos) { pass.nuevos = 0; store.set(PASS_KEY, JSON.stringify(pass)); } },
+    route: () => (MUNDO ? MUNDO.ROUTE : []), drawStampTo, STAMP_PANETS, PASS_PANETS, dishName: (i) => (COMIDAS ? COMIDAS.name(i) : ""),
     // misiones, logros, tienda de mejoras (17/11/2026)
     on: (ev, f) => (listeners[ev] = listeners[ev] || []).push(f),
     addHucha: (n) => { if (n > 0) addHucha(n); },
@@ -6488,7 +6587,7 @@
     charName: (id) => { const c = CHARACTERS.find((x) => x.id === id); return !c ? id : c.custom ? (c.name ? niceName(c.name) : "Tu personaje") : c.name ? niceName(c.name) : "El gris"; },
     sfx: (n) => { try { if (snd[n]) snd[n](); } catch (e) {} },
     // Ajustes (16/11/2026)
-    VERSION: 47,
+    VERSION: 48,
     settings: () => ({ volMusica: musicOn ? Math.round(musicVol * 100) : 0, volEfectos: sfxOn ? Math.round(sfxVol * 100) : 0, ahorro: saveOn, calma: calmOn, musica: musicOn, efectos: sfxOn, vibracion: vibraOn, destellos: softFlash, calidadBaja: lowQ, descanso: restOn, nombre: store.get(NAME_KEY, "") || "", mejor: best }),
     setMusic: (on) => { setMusic(on); if (on) startMusic(); },
     setSfx,

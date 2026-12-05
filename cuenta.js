@@ -24,7 +24,7 @@ const SES_KEY = "elsPanetsCuenta", BASE_KEY = "elsPanetsCuentaBase", FRIENDS_KEY
 // ---------- qué se guarda en la cuenta y cómo se junta entre móviles ----------
 const SPEND_KEY = "elsPanetsHucha", RANK_KEY = "elsPanetsLlave";
 const MAX_KEYS = ["elsPanetsBest", "elsPanetsBestComidas"];
-const DEEP_KEYS = ["elsPanetsCosas", "elsPanetsFamosos", "elsPanetsMejoras", "elsPanetsLogros", "elsPanetsHistoria", "elsPanetsDatos", DUEL_KEY];
+const DEEP_KEYS = ["elsPanetsCosas", "elsPanetsPasaporte", "elsPanetsFamosos", "elsPanetsMejoras", "elsPanetsLogros", "elsPanetsHistoria", "elsPanetsDatos", DUEL_KEY];
 const LAST_KEYS = ["elsPanetsPlayerName", "elsPanetsCharacter", "elsPanetsPuesto", "elsPanetsPropio", "elsPanetsDiario", FRIENDS_KEY, RANK_KEY];
 const isSynced = (k) => k === SPEND_KEY || MAX_KEYS.includes(k) || DEEP_KEYS.includes(k) || LAST_KEYS.includes(k) || k.startsWith("elsPanetsRopa_");
 function readAll() {
