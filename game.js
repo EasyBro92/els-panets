@@ -4877,7 +4877,9 @@
         ["#2e2e36", "#ffffff", "Esmoquin", "esmoquin", "linear-gradient(180deg,#2e2e36 0 55%,#ffffff 0)"],
         ["#efe2c8", "#fbf4e6", "Siamés", "siames", "radial-gradient(#efe2c8 45%,#5a3e2e 0)"],
         ["#9aa0a8", "#ffffff", "Gris y blanco", "bicolor", "linear-gradient(90deg,#9aa0a8 0 50%,#ffffff 0)"],
-        ["#ffffff", "#fdf2ff", "Arcoíris", "arcoiris", "conic-gradient(#ff6b9a,#ffb347,#ffe066,#7ad67a,#6ab7ff,#b07cff,#ff6b9a)"]] },
+        ["#ffffff", "#fdf2ff", "Arcoíris", "arcoiris", "conic-gradient(#ff6b9a,#ffb347,#ffe066,#7ad67a,#6ab7ff,#b07cff,#ff6b9a)"],
+        // 05/12/2026: el de la foto de Isidro: blanco, gorro gris atigrado con franja blanca y mancha en el lomo
+        ["#f6f4f0", "#ffffff", "Blanco y atigrado", "capagris", "linear-gradient(180deg,#6b6864 0 42%,#f6f4f0 0)"]] },
     conejo: { name: "Conejo", art: "el conejo", pts: 60, ear: "long", snout: "bunny", tail: "pom",
       colors: [["#f3efe9", "#ffffff", "Blanco"], ["#b58a63", "#efd9c0", "Marrón"], ["#9c9ca6", "#e3e3ea", "Gris"]] },
     oso: { name: "Oso", art: "el oso", pts: 75, ear: "round", snout: "bear", tail: "stub",
@@ -4916,7 +4918,8 @@
     const LIMB = S.limbs || (coat === "siames" ? "#8a6a52" : C1), PAW = S.limbs ? "#3a3a42" : coat === "siames" ? POINT : C2, PINK = "#f6b3c3";
     const STRIPE = S.stripes ? "#2a1c14" : coat === "rayas" ? darken(C1, 0.42) : null;
     const TAILC = coat === "siames" ? POINT : coat === "tricolor" ? "#f0a04b" : coat === "arcoiris" ? "#b07cff" : C1;
-    const EARC = coat === "tricolor" ? ["#f0a04b", "#2e2e36"] : coat === "siames" ? [POINT, POINT] : coat === "carey" ? [C1, "#d9822b"] : coat === "arcoiris" ? ["#ff6b9a", "#6ab7ff"] : [C1, C1];
+    const GRIS = "#6b6864", GRIS_R = "#3d3a38"; // el gris atigrado del gato de la foto
+    const EARC = coat === "capagris" ? [GRIS, GRIS] : coat === "tricolor" ? ["#f0a04b", "#2e2e36"] : coat === "siames" ? [POINT, POINT] : coat === "carey" ? [C1, "#d9822b"] : coat === "arcoiris" ? ["#ff6b9a", "#6ab7ff"] : [C1, C1];
     // mientras espera (inicio, Prepárate, el creador) se lame la pata de vez en cuando;
     // parpadea despacio, mueve una oreja y cierra los ojos de gusto al comer
     const bump = (t, len) => (t < len ? Math.sin((t / len) * Math.PI) : 0), ease = (x) => x * x * (3 - 2 * x);
@@ -4985,6 +4988,7 @@
     }
     snout(S.snout);
     eyes();
+    if (coat === "capagris") patch(hx + 9.8, hy + 6.9, 1.6, 0.95, 0, GRIS); // la manchita oscura de la barbilla
     if (CAT) { // la pata de delante: rema al volar y sube a la boca cuando se lame
       leg(9, 8, (1.0 + sw * 0.9) * (1 - groom) - 0.62 * groom, LIMB);
       if (groom > 0.6) {
@@ -5034,6 +5038,13 @@
         else if (coat === "arcoiris") RAINBOW.forEach((c, i) => patch(-15 + i * 5.4, -3 + (i % 2) * 3, 3.4, 5.6, 0.25, c));
         else if (coat === "siames") patch(-17, 1, 7, 11, 0, "#c9ab88");
         else if (coat === "bicolor" || coat === "esmoquin") patch(9, 5, 8, 8, 0.2, C2);
+        else if (coat === "capagris") { // mancha atigrada encima del lomo, de los hombros a la grupa
+          patch(-4, -5.5, 11.5, 6.8, -0.05, GRIS);
+          ctx.save(); ctx.beginPath(); ctx.ellipse(-4, -5.5, 11.5, 6.8, -0.05, 0, Math.PI * 2); ctx.clip();
+          ctx.strokeStyle = GRIS_R; ctx.lineWidth = 1.6;
+          for (const sx of [-12, -7, -2, 3]) { const by = bodyTop(sx); ctx.beginPath(); ctx.moveTo(sx, by + 0.5); ctx.quadraticCurveTo(sx + 2.5, by + 3.5, sx + 0.5, by + 7); ctx.stroke(); }
+          ctx.restore();
+        }
       } else {
         if (coat === "tricolor") { patch(hx - 6, hy - 7, 7, 5.5, 0.3, "#f0a04b"); patch(hx + 6, hy - 9.5, 4.5, 3.4, -0.2, "#2e2e36"); }
         else if (coat === "carey") { patch(hx - 5, hy - 6, 4.5, 3.2, 0.4, "#d9822b"); patch(hx + 3, hy + 7, 4, 2.6, 0, "#e8a860"); patch(hx - 8, hy + 3, 3, 2.4, 0, "#d9822b"); }
@@ -5041,6 +5052,17 @@
         else if (coat === "siames") patch(hx + 6.5, hy + 1.5, 8, 7.5, 0, "#8a6a52");
         else if (coat === "bicolor") patch(hx + 6, hy + 7, 9, 5.5, 0.1, C2);
         else if (coat === "esmoquin") { ctx.fillStyle = C2; ctx.beginPath(); ctx.moveTo(hx + 3.7, hy - 5); ctx.lineTo(hx + 5.1, hy - 5); ctx.lineTo(hx + 13, hy + 12); ctx.lineTo(hx - 3, hy + 12); ctx.closePath(); ctx.fill(); }
+        else if (coat === "capagris") {
+          // gorro gris que baja por detrás y rodea los ojos; la mejilla, el hocico y la barbilla, blancos
+          ctx.fillStyle = GRIS; ctx.beginPath(); ctx.moveTo(hx - 12, hy + 6.5); ctx.quadraticCurveTo(hx - 2, hy + 5, hx + 2.6, hy + 2.2);
+          ctx.quadraticCurveTo(hx + 7, hy + 0.2, hx + 12, hy + 0.8); ctx.lineTo(hx + 12, hy - 12); ctx.lineTo(hx - 12, hy - 12); ctx.closePath(); ctx.fill();
+          ctx.strokeStyle = GRIS_R; ctx.lineWidth = 1.5; ctx.beginPath();
+          for (const [x0, y0, x1, y1] of [[hx - 1.5, hy - 10.8, hx - 0.8, hy - 6.5], [hx - 5.5, hy - 9.4, hx - 4, hy - 5], [hx - 9.5, hy - 5, hx - 6, hy - 3], [hx - 10.5, hy + 0.5, hx - 6.5, hy + 1.5], [hx + 8, hy - 10.6, hx + 7.4, hy - 6.6]]) { ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); }
+          ctx.stroke();
+          // franja blanca: estrecha arriba, entre las orejas, y se abre hacia el hocico
+          ctx.fillStyle = C1; ctx.beginPath(); ctx.moveTo(hx + 3.3, hy - 12); ctx.lineTo(hx + 5.5, hy - 12); ctx.lineTo(hx + 5.1, hy - 3.6);
+          ctx.quadraticCurveTo(hx + 6.4, hy + 0.6, hx + 11.5, hy + 1.4); ctx.lineTo(hx + 2.4, hy + 2.6); ctx.quadraticCurveTo(hx + 3.9, hy + 0.4, hx + 3.9, hy - 3.6); ctx.closePath(); ctx.fill();
+        }
       }
       ctx.restore();
       ctx.beginPath();
@@ -5215,9 +5237,9 @@
     // ojos de gato: de color, con la pupila en rendija; el párpado baja despacio (el «beso de gato»),
     // se cierran al lamerse y hacen ^ ^ de gusto al comer
     function catEyes(pos) {
-      const IRIS = coat === "siames" || coat === "arcoiris" ? "#5aa9ff" : coat === "esmoquin" || coat === "carey" || C1 === "#3a3a44" ? "#f2c230" : "#8ccf4a";
-      const LIDC = coat === "siames" ? "#8a6a52" : C1;
-      const LINE = coat === "siames" || C1 === "#3a3a44" || coat === "esmoquin" || coat === "carey" ? "#f3ead8" : OL; // en los oscuros, la raya clara
+      const IRIS = coat === "capagris" ? "#c8a43c" : coat === "siames" || coat === "arcoiris" ? "#5aa9ff" : coat === "esmoquin" || coat === "carey" || C1 === "#3a3a44" ? "#f2c230" : "#8ccf4a";
+      const LIDC = coat === "siames" ? "#8a6a52" : coat === "capagris" ? GRIS : C1;
+      const LINE = coat === "siames" || C1 === "#3a3a44" || coat === "esmoquin" || coat === "carey" || coat === "capagris" ? "#f3ead8" : OL; // en los oscuros, la raya clara
       const lid = happy || groom > 0.5 ? 1 : 0.92 * bump(worldT % 6.5, 1.1);
       for (const [x, y, r] of pos) {
         const ry = r * 1.2;
@@ -6753,7 +6775,7 @@
     charName: (id) => { const c = CHARACTERS.find((x) => x.id === id); return !c ? id : c.custom ? (c.name ? niceName(c.name) : "Tu personaje") : c.name ? niceName(c.name) : "El gris"; },
     sfx: (n) => { try { if (snd[n]) snd[n](); } catch (e) {} },
     // Ajustes (16/11/2026)
-    VERSION: 51,
+    VERSION: 52,
     settings: () => ({ volMusica: musicOn ? Math.round(musicVol * 100) : 0, volEfectos: sfxOn ? Math.round(sfxVol * 100) : 0, ahorro: saveOn, calma: calmOn, musica: musicOn, efectos: sfxOn, vibracion: vibraOn, destellos: softFlash, calidadBaja: lowQ, descanso: restOn, nombre: store.get(NAME_KEY, "") || "", mejor: best }),
     setMusic: (on) => { setMusic(on); if (on) startMusic(); },
     setSfx,
