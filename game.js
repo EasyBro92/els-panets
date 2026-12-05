@@ -2076,7 +2076,7 @@
   const STEP = 1 / 120;
 
   let streetT = 0;
-  const STREET_INFO = { gt: 0, W: 0, scroll: 0, t: 0, night: 0, day: 1, tint: null };
+  const STREET_INFO = { gt: 0, W: 0, scroll: 0, t: 0, night: 0, day: 1, tint: null, cty: null };
   function update(dt) {
     worldT += dt;
     if (state !== STATE.PAUSE && state !== STATE.COUNT && state !== STATE.SEGUIR) streetT += dt;
@@ -2913,6 +2913,7 @@
     // 22/11/2026: coches, gente y animales (calle.js)
     if (!lowQ && !calmOn && window.ElsPanetsCalle) {
       const I = STREET_INFO; I.gt = y; I.W = LW; I.scroll = scroll; I.t = streetT; I.night = n; I.tint = nightTint;
+      I.cty = G.i != null && MUNDO ? MUNDO.ROUTE[G.i].id : null; // 05/12/2026: la gente y los coches de cada país
       window.ElsPanetsCalle.calle(ctx, G.t != null ? G.t : PLACES.indexOf(G), I);
     }
   }
@@ -6587,7 +6588,7 @@
     charName: (id) => { const c = CHARACTERS.find((x) => x.id === id); return !c ? id : c.custom ? (c.name ? niceName(c.name) : "Tu personaje") : c.name ? niceName(c.name) : "El gris"; },
     sfx: (n) => { try { if (snd[n]) snd[n](); } catch (e) {} },
     // Ajustes (16/11/2026)
-    VERSION: 48,
+    VERSION: 49,
     settings: () => ({ volMusica: musicOn ? Math.round(musicVol * 100) : 0, volEfectos: sfxOn ? Math.round(sfxVol * 100) : 0, ahorro: saveOn, calma: calmOn, musica: musicOn, efectos: sfxOn, vibracion: vibraOn, destellos: softFlash, calidadBaja: lowQ, descanso: restOn, nombre: store.get(NAME_KEY, "") || "", mejor: best }),
     setMusic: (on) => { setMusic(on); if (on) startMusic(); },
     setSfx,
