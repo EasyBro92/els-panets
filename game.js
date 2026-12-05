@@ -1236,6 +1236,7 @@
     newBest = false; medalPlayed = false;
     player.y = LH * 0.42; player.vy = 0; player.rot = 0;
     skyHour = START_SKY;
+    dishSeen = Object.create(null);
     runT = 0; ghostRec = [];
     continued = false;
   }
@@ -1326,6 +1327,7 @@
     let fdy = 0;
     const normal = !SPECIALS[kind] && !isPower(kind);
     if (!oldRules && normal && food && score >= 10 && itemRng() < 0.35) fdy = (itemRng() < 0.5 ? -1 : 1) * (gap / 2 - 34);
+    if (kind === "empanada") kind = plainFood(); // 05/12/2026: en la vuelta al mundo, la comida del país
     cols.push({ x, gapY: y, gap, passed: false, food, kind, eaten: false, bob: itemRng() * 6, pull: 0, fdy, place: worldOn() ? MUNDO.ROUTE[placeTo].col : placeTo, cty: worldOn() ? placeTo : -1, flag: placeFlag(), girl: kind === "novia" ? randomGirl() : null });
     // fila de tres empanadillas pequeñas entre esta columna y la siguiente, un poco apartada
     // del camino recto: riesgo a cambio de premio. Solo si los dos huecos están a una altura
@@ -1342,7 +1344,7 @@
       const row = { n: 0 };
       for (let i = -1; i <= 1; i++) {
         bites.push({ x: mx + i * 36, y: mid + side * (i === 0 ? 40 : 28), row, eaten: false, pull: 0, ph: i * 0.9,
-          kind: ch.kind === "dog" ? DOG_FOODS[Math.floor(itemRng() * DOG_FOODS.length)] : "empanada" });
+          kind: ch.kind === "dog" ? DOG_FOODS[Math.floor(itemRng() * DOG_FOODS.length)] : plainFood() });
       }
     }
   }
@@ -2196,6 +2198,10 @@
           if (gold && level) level.gold = true;
           if (gold) { floaters.push({ x: Math.max(fx, 90), y: fy - 52, txt: "¡DORADA!", t: 0, size: 22, color: "#ffe066" }); snd.power(); emit("dorada"); }
           else snd.eat();
+          if (DISH_IX[c.kind] != null && !dishSeen[c.kind]) {
+            dishSeen[c.kind] = 1;
+            floaters.push({ x: Math.max(fx, 90), y: fy - 52, txt: "¡" + COMIDAS.name(DISH_IX[c.kind]).toUpperCase() + "!", t: 0, size: 20, color: "#fff" });
+          }
           emit("come", 1);
           vibrate(12);
           burst(fx, fy, BITE_COLORS, 14, 130);
@@ -3283,6 +3289,7 @@
   // ---------- Objetos especiales y comidas de Rim ----------
   function drawFood(kind, x, y, rot, size, glow, girl) {
     if (kind === "empanada" || !kind) { drawEmpanada(x, y, rot, size, glow); return; }
+    if (DISH_IX[kind] != null) { COMIDAS.draw(ctx, DISH_IX[kind], x, y, rot, size, glow); return; }
     if (kind === "dorada") { drawGolden(x, y, rot, size || 1); return; }
     if (kind === "novia") { drawGirlPickup(girl || previewGirl, x, y, size, glow); return; }
     const special = !!SPECIALS[kind];
@@ -3586,7 +3593,14 @@
     ctx.restore();
   }
   // el icono del contador: Rim cuenta comida, los demás empanadillas
-  const counterFood = () => (selectedChar().kind === "dog" ? "jamon" : "empanada");
+  // 05/12/2026: la comida típica de cada país de la vuelta al mundo (comidas.js); en la historia, empanadillas
+  const COMIDAS = window.ElsPanetsComidas || null;
+  const DISHES = COMIDAS ? Array.from({ length: COMIDAS.count }, (_, i) => "pl_" + i) : [];
+  const DISH_IX = Object.create(null);
+  DISHES.forEach((k, i) => { DISH_IX[k] = i; });
+  const plainFood = () => (DISHES.length && worldOn() ? DISHES[placeTo % DISHES.length] : "empanada");
+  let dishSeen = Object.create(null); // la primera de cada país en la partida dice su nombre
+  const counterFood = () => (selectedChar().kind === "dog" ? "jamon" : plainFood());
 
   // ---------- Personaje: el presidente con traje ----------
   const OL = "#2a1c14", SKIN = "#f0a86a", SKIN_D = "#d98b4e", HAIR = "#f6cf4e", HAIR_D = "#d9a92a";
@@ -6090,6 +6104,17 @@
   const SHEET = QS.has("hoja");
   function drawSheet() {
     ctx.fillStyle = "#9fd6ea"; ctx.fillRect(0, 0, LW, LH);
+    // ?hoja=comidas: la comida típica de los quince países, en grande y en pequeño
+    if (QS.get("hoja") === "comidas" && MUNDO && COMIDAS) {
+      const rh = Math.floor(LH / 5);
+      MUNDO.ROUTE.forEach((r, i) => {
+        const cx = (i % 3) * 133 + 66, cy = Math.floor(i / 3) * rh + rh / 2 - 8;
+        COMIDAS.draw(ctx, i, cx - 14, cy, 0, 1.6, false);
+        COMIDAS.draw(ctx, i, cx + 46, cy + 10, 0, 0.62, true);
+        text(COMIDAS.name(i) + " · " + r.id.toUpperCase(), cx, cy + 46, 13, "#3b2414");
+      });
+      return;
+    }
     // ?hoja=pilares: los pilares de los quince países de la vuelta al mundo
     if (QS.get("hoja") === "pilares" && MUNDO && window.ElsPanetsPilares) {
       const ch = Math.floor(LH / 3), k = canvas.width / LW;
@@ -6463,7 +6488,7 @@
     charName: (id) => { const c = CHARACTERS.find((x) => x.id === id); return !c ? id : c.custom ? (c.name ? niceName(c.name) : "Tu personaje") : c.name ? niceName(c.name) : "El gris"; },
     sfx: (n) => { try { if (snd[n]) snd[n](); } catch (e) {} },
     // Ajustes (16/11/2026)
-    VERSION: 46,
+    VERSION: 47,
     settings: () => ({ volMusica: musicOn ? Math.round(musicVol * 100) : 0, volEfectos: sfxOn ? Math.round(sfxVol * 100) : 0, ahorro: saveOn, calma: calmOn, musica: musicOn, efectos: sfxOn, vibracion: vibraOn, destellos: softFlash, calidadBaja: lowQ, descanso: restOn, nombre: store.get(NAME_KEY, "") || "", mejor: best }),
     setMusic: (on) => { setMusic(on); if (on) startMusic(); },
     setSfx,

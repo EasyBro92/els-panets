@@ -3,6 +3,7 @@ style.css
 calle.js
 mundo.js
 pilares.js
+comidas.js
 famosos.js
 premium.js
 cuenta.js
