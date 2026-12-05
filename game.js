@@ -234,6 +234,13 @@
     shieldPop() { noise(0.18, 0.45, "bandpass", 2200, 600); tone(988, 0.25, "triangle", 0.14, 400, 0.02); },
     // lugar nuevo
     place() { [784, 988, 1175].forEach((f, i) => tone(f, 0.3, "triangle", 0.1, 0, i * 0.12)); },
+    // 05/12/2026: el gato maúlla al salir y bufa al chocar
+    miau() {
+      tone(560, 0.1, "triangle", 0.12, 280);
+      tone(840, 0.34, "triangle", 0.12, -400, 0.09);
+      tone(1680, 0.3, "sine", 0.025, -800, 0.09);
+    },
+    bufido() { noise(0.45, 0.28, "highpass", 2400, 4400, 0.12); },
   };
 
   function setMusic(on) {
@@ -933,6 +940,9 @@
   let girlfriend = null;           // la novia que vuela con Maykel ahora
   const previewGirl = randomGirl(); // la que se ve en la pantalla de Prepárate
   const DOG_FOODS = ["empanada", "jamon", "queso", "huevo", "salchicha", "pollo", "pizza", "hueso"];
+  // 05/12/2026: el gato come lo que le gusta a un gato
+  const CAT_FOODS = ["pescado", "sardinas", "pescado", "gamba"];
+  const isCat = (d) => !!d && d.kind === "critter" && d.species === "gato";
   let pendingSpecial = false;
   // la foto de MJ: se copia la pantalla, sale un flash y la foto se va a la esquina
   let photoPending = false, photoT = -1, camFlash = 0, photoStamp = "";
@@ -1314,6 +1324,7 @@
     setState(STATE.PLAY);
     spawnColumn(LW + 60);
     flap();
+    if (isCat(selectedChar())) { snd.miau(); floaters.push({ x: player.x + 34, y: player.y - 34, txt: "¡Miau!", t: 0, size: 20, color: "#ffffff" }); }
     // poder de salida comprado en la tienda
     const sp = store.get(START_KEY, "");
     if (sp && POWERS[sp]) { store.del(START_KEY); collectPower(sp, player.x + 30, player.y); }
@@ -1352,6 +1363,7 @@
     let food = itemRng() < 0.85, kind = "empanada";
     if (pendingSpecial && ch.special) { kind = ch.special; food = true; pendingSpecial = false; }
     else if (ch.kind === "dog") kind = DOG_FOODS[Math.floor(itemRng() * DOG_FOODS.length)];
+    else if (isCat(ch)) kind = CAT_FOODS[Math.floor(itemRng() * CAT_FOODS.length)];
     sinceLastPower++;
     if (!SPECIALS[kind] && score >= POWER_MIN_SCORE && sinceLastPower >= POWER_GAP_COLS && itemRng() < POWER_CHANCE) {
       let pick = Object.keys(POWERS).filter((k) => !(k === "escudo" && shield) && !(k === "corazon" && lives >= 2) && !powerOn(k));
@@ -1386,7 +1398,7 @@
       const row = { n: 0 };
       for (let i = -1; i <= 1; i++) {
         bites.push({ x: mx + i * 36, y: mid + side * (i === 0 ? 40 : 28), row, eaten: false, pull: 0, ph: i * 0.9,
-          kind: ch.kind === "dog" ? DOG_FOODS[Math.floor(itemRng() * DOG_FOODS.length)] : plainFood() });
+          kind: ch.kind === "dog" ? DOG_FOODS[Math.floor(itemRng() * DOG_FOODS.length)] : isCat(ch) ? CAT_FOODS[Math.floor(itemRng() * CAT_FOODS.length)] : plainFood() });
       }
     }
   }
@@ -1522,6 +1534,7 @@
       return;
     }
     snd.hit();
+    if (isCat(selectedChar())) snd.bufido();
     vibrate([40, 30, 60]);
     flashT = 1;
     burst(player.x, player.y, CRASH_COLORS, 16, 160);
@@ -3533,6 +3546,54 @@
         shine(5, -7, 5, 15);
         break;
       }
+      case "pescado": { // pescado entero, azul y plata
+        ctx.rotate(-0.2);
+        ctx.fillStyle = "#5f8fb0";
+        ctx.beginPath(); ctx.moveTo(-10, 0); ctx.lineTo(-20, -8); ctx.quadraticCurveTo(-16.5, 0, -20, 8); ctx.closePath(); ctx.fill(); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(-4, -6.4); ctx.quadraticCurveTo(1, -13, 6, -6.6); ctx.closePath(); ctx.fill(); ctx.stroke();
+        const g = ctx.createLinearGradient(0, -9, 0, 9);
+        g.addColorStop(0, "#5f8fb0"); g.addColorStop(0.55, "#a9cde0"); g.addColorStop(1, "#eef6f9");
+        ctx.fillStyle = g;
+        ctx.beginPath(); ctx.moveTo(-12, 0); ctx.quadraticCurveTo(0, -12.5, 17, -1); ctx.quadraticCurveTo(19, 0, 17, 1.5); ctx.quadraticCurveTo(0, 11, -12, 0); ctx.closePath(); ctx.fill(); ctx.stroke();
+        ctx.lineWidth = 1.4; ctx.beginPath(); ctx.moveTo(8, -5); ctx.quadraticCurveTo(5.8, 0, 8, 5); ctx.stroke(); ctx.lineWidth = 2;
+        ctx.fillStyle = "#ffffff"; ctx.beginPath(); ctx.arc(12, -1.8, 2.4, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = OL; ctx.beginPath(); ctx.arc(12.5, -1.8, 1.1, 0, Math.PI * 2); ctx.fill();
+        shine(-5, -4.5, 4, -6.5);
+        break;
+      }
+      case "sardinas": { // lata abierta con tres sardinas en aceite
+        ctx.rotate(-0.15);
+        ctx.fillStyle = "#c9ced6";
+        ctx.beginPath(); ctx.moveTo(-14, -6); ctx.quadraticCurveTo(-5, -14, 9, -12); ctx.lineTo(10, -8.5); ctx.quadraticCurveTo(-3, -10, -9, -5.5); ctx.closePath(); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = "#d9dde3"; roundRect(-18, -7, 36, 19, 8); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = "#e8b33a"; roundRect(-15, -4.5, 30, 14, 6); ctx.fill();
+        ctx.lineWidth = 1.3;
+        for (const yy of [-1.4, 2.6, 6.6]) {
+          ctx.fillStyle = "#9ab8cc"; ctx.beginPath(); ctx.ellipse(1, yy, 11.5, 2.1, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+          ctx.fillStyle = "#6f93ab"; ctx.beginPath(); ctx.moveTo(-10, yy); ctx.lineTo(-14, yy - 2.4); ctx.lineTo(-14, yy + 2.4); ctx.closePath(); ctx.fill(); ctx.stroke();
+        }
+        ctx.lineWidth = 2;
+        ctx.fillStyle = "#d63a32"; ctx.fillRect(-17.5, 9, 35, 2.4);
+        shine(-12, -4, -4, -5.5);
+        break;
+      }
+      case "gamba": { // gamba rosada en forma de C
+        ctx.lineCap = "round";
+        ctx.beginPath(); ctx.arc(0, 2, 11, Math.PI * 1.05, Math.PI * 2.15);
+        ctx.strokeStyle = OL; ctx.lineWidth = 10.5; ctx.stroke();
+        ctx.strokeStyle = "#f4845f"; ctx.lineWidth = 7.6; ctx.stroke();
+        ctx.strokeStyle = "#ffb08a"; ctx.lineWidth = 2.2; ctx.beginPath(); ctx.arc(0, 2, 12.6, Math.PI * 1.2, Math.PI * 1.85); ctx.stroke();
+        ctx.strokeStyle = "#c8553a"; ctx.lineWidth = 1.2; ctx.beginPath();
+        for (let k = 0; k < 5; k++) { const a = Math.PI * (1.3 + k * 0.16); ctx.moveTo(Math.cos(a) * 8, 2 + Math.sin(a) * 8); ctx.lineTo(Math.cos(a) * 14, 2 + Math.sin(a) * 14); }
+        ctx.stroke();
+        ctx.strokeStyle = OL; ctx.lineWidth = 2;
+        ctx.fillStyle = "#f4845f";
+        ctx.beginPath(); ctx.moveTo(9, 6.5); ctx.lineTo(4, 14.5); ctx.lineTo(9.5, 12.5); ctx.lineTo(14, 15); ctx.closePath(); ctx.fill(); ctx.stroke();
+        ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(-12, -1); ctx.bezierCurveTo(-14, -10, -6, -14, -2, -17); ctx.moveTo(-11, -0.5); ctx.bezierCurveTo(-11, -8, -3, -9, 3, -12); ctx.stroke();
+        ctx.lineWidth = 2;
+        ctx.fillStyle = OL; ctx.beginPath(); ctx.arc(-9.5, -1.2, 1.3, 0, Math.PI * 2); ctx.fill();
+        break;
+      }
       case "jamon": {
         ctx.rotate(-0.45);
         const g = ctx.createLinearGradient(0, -12, 0, 12);
@@ -3647,7 +3708,7 @@
   DISHES.forEach((k, i) => { DISH_IX[k] = i; });
   const plainFood = () => (DISHES.length && worldOn() ? DISHES[placeTo % DISHES.length] : "empanada");
   let dishSeen = Object.create(null); // la primera de cada país en la partida dice su nombre
-  const counterFood = () => (selectedChar().kind === "dog" ? "jamon" : plainFood());
+  const counterFood = () => (selectedChar().kind === "dog" ? "jamon" : isCat(selectedChar()) ? "pescado" : plainFood());
 
   // ---------- Personaje: el presidente con traje ----------
   const OL = "#2a1c14", SKIN = "#f0a86a", SKIN_D = "#d98b4e", HAIR = "#f6cf4e", HAIR_D = "#d9a92a";
@@ -4807,7 +4868,16 @@
   // la derecha y patitas que reman. Cada uno se desbloquea con un récord distinto.
   const SPECIES = {
     gato: { name: "Gato", art: "el gato", pts: 40, ear: "pointy", snout: "cat", tail: "thin",
-      colors: [["#f0a04b", "#ffe2bf", "Naranja"], ["#9aa0a8", "#eceef1", "Gris"], ["#3a3a44", "#70707c", "Negro"], ["#f3efe6", "#ffffff", "Blanco"]] },
+      colors: [["#f0a04b", "#ffe2bf", "Naranja"], ["#9aa0a8", "#eceef1", "Gris"], ["#3a3a44", "#70707c", "Negro"], ["#f3efe6", "#ffffff", "Blanco"],
+        // 05/12/2026: pelajes de varios colores (el 4.º dato es el dibujo; el 5.º, la muestra del creador)
+        ["#b08a5a", "#f3e2c6", "Atigrado", "rayas", "linear-gradient(90deg,#b08a5a 0 22%,#5a3e26 0 36%,#b08a5a 0 58%,#5a3e26 0 72%,#b08a5a 0)"],
+        ["#f0a04b", "#ffe2bf", "Naranja rayado", "rayas", "linear-gradient(90deg,#f0a04b 0 22%,#a85a1a 0 36%,#f0a04b 0 58%,#a85a1a 0 72%,#f0a04b 0)"],
+        ["#f6f1e8", "#ffffff", "Tricolor", "tricolor", "conic-gradient(#f6f1e8 0 34%,#f0a04b 0 67%,#2e2e36 0)"],
+        ["#3a2c28", "#5a4034", "Carey", "carey", "conic-gradient(#3a2c28 0 30%,#d9822b 0 45%,#3a2c28 0 70%,#e8a860 0 85%,#3a2c28 0)"],
+        ["#2e2e36", "#ffffff", "Esmoquin", "esmoquin", "linear-gradient(180deg,#2e2e36 0 55%,#ffffff 0)"],
+        ["#efe2c8", "#fbf4e6", "Siamés", "siames", "radial-gradient(#efe2c8 45%,#5a3e2e 0)"],
+        ["#9aa0a8", "#ffffff", "Gris y blanco", "bicolor", "linear-gradient(90deg,#9aa0a8 0 50%,#ffffff 0)"],
+        ["#ffffff", "#fdf2ff", "Arcoíris", "arcoiris", "conic-gradient(#ff6b9a,#ffb347,#ffe066,#7ad67a,#6ab7ff,#b07cff,#ff6b9a)"]] },
     conejo: { name: "Conejo", art: "el conejo", pts: 60, ear: "long", snout: "bunny", tail: "pom",
       colors: [["#f3efe9", "#ffffff", "Blanco"], ["#b58a63", "#efd9c0", "Marrón"], ["#9c9ca6", "#e3e3ea", "Gris"]] },
     oso: { name: "Oso", art: "el oso", pts: 75, ear: "round", snout: "bear", tail: "stub",
@@ -4841,18 +4911,29 @@
   function drawCritter(d, px, py, rot, flapPh, scale, mood) {
     const S = SPECIES[d.species] || SPECIES.gato;
     const C1 = d.body || S.colors[0][0], C2 = d.belly || S.colors[0][1];
-    const LIMB = S.limbs || C1, PAW = S.limbs ? "#3a3a42" : C2, PINK = "#f6b3c3";
+    // 05/12/2026: el gato, con pelajes de varios colores y su forma de ser
+    const CAT = S === SPECIES.gato, coat = CAT ? d.coat || "" : "", POINT = "#5a3e2e";
+    const LIMB = S.limbs || (coat === "siames" ? "#8a6a52" : C1), PAW = S.limbs ? "#3a3a42" : coat === "siames" ? POINT : C2, PINK = "#f6b3c3";
+    const STRIPE = S.stripes ? "#2a1c14" : coat === "rayas" ? darken(C1, 0.42) : null;
+    const TAILC = coat === "siames" ? POINT : coat === "tricolor" ? "#f0a04b" : coat === "arcoiris" ? "#b07cff" : C1;
+    const EARC = coat === "tricolor" ? ["#f0a04b", "#2e2e36"] : coat === "siames" ? [POINT, POINT] : coat === "carey" ? [C1, "#d9822b"] : coat === "arcoiris" ? ["#ff6b9a", "#6ab7ff"] : [C1, C1];
+    // mientras espera (inicio, Prepárate, el creador) se lame la pata de vez en cuando;
+    // parpadea despacio, mueve una oreja y cierra los ojos de gusto al comer
+    const bump = (t, len) => (t < len ? Math.sin((t / len) * Math.PI) : 0), ease = (x) => x * x * (3 - 2 * x);
+    const idle = CAT && mood === "" && state !== STATE.PLAY && state !== STATE.DYING && state !== STATE.COUNT;
+    const gt = worldT % 7.5, groom = !idle || gt > 2.4 ? 0 : gt < 0.45 ? ease(gt / 0.45) : gt > 1.95 ? ease((2.4 - gt) / 0.45) : 1;
+    const happy = CAT && !idle && mood !== "dead" && player.eatT > 0;
     ctx.save();
     ctx.translate(px, py); ctx.rotate(rot || 0); ctx.scale(scale || 1, scale || 1);
     ctx.lineJoin = "round"; ctx.lineCap = "round";
-    const sw = Math.sin(flapPh), wag = Math.sin(worldT * 3 + 1) * 0.18;
+    const sw = Math.sin(flapPh), wag = CAT ? Math.sin(worldT * 1.3) * 0.14 : Math.sin(worldT * 3 + 1) * 0.18;
     const hx = 12, hy = -9, HR = 11;
     const ink = (w) => { ctx.strokeStyle = OL; ctx.lineWidth = w || 2; ctx.stroke(); };
     const tri = (a, b, c, e, g, h) => { ctx.beginPath(); ctx.moveTo(a, b); ctx.lineTo(c, e); ctx.lineTo(g, h); ctx.closePath(); };
     const bodyTop = (x) => 3 - 10.5 * Math.sqrt(Math.max(0, 1 - ((x + 2) / 15) ** 2));
 
     // cola
-    ctx.save(); ctx.translate(-15, 2); ctx.rotate(wag); tail(S.tail); ctx.restore();
+    ctx.save(); ctx.translate(-15, 2); ctx.rotate(wag); tail(CAT ? "cat" : S.tail); ctx.restore();
     // ala de atrás
     if (S.wings) wing(-3, -4, -0.25 + sw * 0.5, true);
     // patas de atrás
@@ -4866,15 +4947,16 @@
     // cuerpo y barriga
     ctx.fillStyle = C1;
     ctx.beginPath(); ctx.ellipse(-2, 3, 15, 10.5, -0.05, 0, Math.PI * 2); ctx.fill(); ink();
+    if (coat) coatPatches(true);
     ctx.fillStyle = C2;
     ctx.beginPath(); ctx.ellipse(3, 6.5, 9, 5.8, 0.15, 0, Math.PI * 2); ctx.fill();
     if (S.pattern === "panda") { ctx.fillStyle = "#26262c"; ctx.beginPath(); ctx.ellipse(5, -2.5, 7, 5.5, 0.3, 0, Math.PI * 2); ctx.fill(); }
-    if (S.stripes) {
-      ctx.strokeStyle = "#2a1c14"; ctx.lineWidth = 2;
+    if (STRIPE) {
+      ctx.strokeStyle = STRIPE; ctx.lineWidth = 2;
       for (const sx of NUMS_23) { const by = bodyTop(sx); ctx.beginPath(); ctx.moveTo(sx, by + 0.5); ctx.quadraticCurveTo(sx + 2.5, by + 4, sx, by + 8); ctx.stroke(); }
     }
     // pata y aleta de delante, y ala de delante
-    if (S.flippers) flipper(5, 1, 0.5 + sw * 0.7); else leg(9, 8, 1.0 + sw * 0.9, LIMB);
+    if (S.flippers) flipper(5, 1, 0.5 + sw * 0.7); else if (!CAT) leg(9, 8, 1.0 + sw * 0.9, LIMB);
     if (S.wings) wing(0, -5, -0.45 + sw * 0.6, false);
 
     // melena o crin, por detrás de la cabeza
@@ -4891,8 +4973,9 @@
     // cabeza
     ctx.fillStyle = C1;
     ctx.beginPath(); ctx.arc(hx, hy, HR, 0, Math.PI * 2); ctx.fill(); ink();
-    if (S.stripes) {
-      ctx.strokeStyle = "#2a1c14"; ctx.lineWidth = 1.8;
+    if (coat) coatPatches(false);
+    if (STRIPE) {
+      ctx.strokeStyle = STRIPE; ctx.lineWidth = 1.8;
       for (const [x0, y0, x1, y1] of [[hx - 3, hy - 10.5, hx - 2, hy - 6], [hx + 1, hy - 11, hx + 1.5, hy - 7], [hx - 10, hy - 2, hx - 6, hy - 1]]) { ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke(); }
     }
     if (S.pattern === "panda") {
@@ -4902,6 +4985,12 @@
     }
     snout(S.snout);
     eyes();
+    if (CAT) { // la pata de delante: rema al volar y sube a la boca cuando se lame
+      leg(9, 8, (1.0 + sw * 0.9) * (1 - groom) - 0.62 * groom, LIMB);
+      if (groom > 0.6) {
+        ctx.fillStyle = "#f28aa0"; ctx.beginPath(); ctx.ellipse(hx + 8.2 + Math.sin(worldT * 9) * 0.7, hy + 9.6, 1.7, 1.2, 0.4, 0, Math.PI * 2); ctx.fill(); ink(0.8);
+      }
+    }
     // cuerno y cuernos
     if (S.horn) {
       const g = ctx.createLinearGradient(hx, hy - 24, hx + 5, hy - 9);
@@ -4933,6 +5022,31 @@
     if (d.hat) drawHeadwear(d.hat, hx, hy - HR - (S.eyesTop ? 4 : 0), HR * 0.9);
     ctx.restore();
 
+    function patch(x, y, rx, ry, a, c) { ctx.fillStyle = c; ctx.beginPath(); ctx.ellipse(x, y, rx, ry, a, 0, Math.PI * 2); ctx.fill(); }
+    // manchas de cada pelaje, recortadas al cuerpo o a la cabeza (siempre en el mismo sitio)
+    function coatPatches(body) {
+      ctx.save(); ctx.beginPath();
+      if (body) ctx.ellipse(-2, 3, 15, 10.5, -0.05, 0, Math.PI * 2); else ctx.arc(hx, hy, HR, 0, Math.PI * 2);
+      ctx.clip();
+      if (body) {
+        if (coat === "tricolor") { patch(-8, -3, 8, 5.5, 0.2, "#f0a04b"); patch(5, -5, 5.5, 4, -0.2, "#2e2e36"); patch(-13, 6, 4, 3.5, 0, "#2e2e36"); }
+        else if (coat === "carey") { patch(-9, -3, 4.5, 3, 0.3, "#d9822b"); patch(1, -4, 3.5, 2.4, -0.2, "#e8a860"); patch(-3, 3, 4, 2.6, 0.4, "#d9822b"); patch(-13, 5, 3, 2.2, 0, "#e8a860"); patch(8, 0, 3, 2.2, 0, "#d9822b"); }
+        else if (coat === "arcoiris") RAINBOW.forEach((c, i) => patch(-15 + i * 5.4, -3 + (i % 2) * 3, 3.4, 5.6, 0.25, c));
+        else if (coat === "siames") patch(-17, 1, 7, 11, 0, "#c9ab88");
+        else if (coat === "bicolor" || coat === "esmoquin") patch(9, 5, 8, 8, 0.2, C2);
+      } else {
+        if (coat === "tricolor") { patch(hx - 6, hy - 7, 7, 5.5, 0.3, "#f0a04b"); patch(hx + 6, hy - 9.5, 4.5, 3.4, -0.2, "#2e2e36"); }
+        else if (coat === "carey") { patch(hx - 5, hy - 6, 4.5, 3.2, 0.4, "#d9822b"); patch(hx + 3, hy + 7, 4, 2.6, 0, "#e8a860"); patch(hx - 8, hy + 3, 3, 2.4, 0, "#d9822b"); }
+        else if (coat === "arcoiris") { patch(hx - 6, hy - 7, 3.4, 2.6, 0.3, "#ff6b9a"); patch(hx + 1, hy - 9.5, 3, 2.2, 0, "#ffe066"); patch(hx - 8, hy + 3, 3, 2.4, 0, "#6ab7ff"); }
+        else if (coat === "siames") patch(hx + 6.5, hy + 1.5, 8, 7.5, 0, "#8a6a52");
+        else if (coat === "bicolor") patch(hx + 6, hy + 7, 9, 5.5, 0.1, C2);
+        else if (coat === "esmoquin") { ctx.fillStyle = C2; ctx.beginPath(); ctx.moveTo(hx + 3.7, hy - 5); ctx.lineTo(hx + 5.1, hy - 5); ctx.lineTo(hx + 13, hy + 12); ctx.lineTo(hx - 3, hy + 12); ctx.closePath(); ctx.fill(); }
+      }
+      ctx.restore();
+      ctx.beginPath();
+      if (body) ctx.ellipse(-2, 3, 15, 10.5, -0.05, 0, Math.PI * 2); else ctx.arc(hx, hy, HR, 0, Math.PI * 2);
+      ink();
+    }
     function leg(sx, sy, ang, color) {
       const ex = sx + Math.cos(ang) * 10, ey2 = sy + Math.sin(ang) * 10;
       ctx.strokeStyle = OL; ctx.lineWidth = 7.5; ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(ex, ey2); ctx.stroke();
@@ -4968,6 +5082,15 @@
         rope(() => { ctx.beginPath(); ctx.moveTo(0, 0); ctx.quadraticCurveTo(-11, 2, -12, -10); }, 3.2, C1);
         if (S.stripes) { ctx.strokeStyle = "#2a1c14"; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.moveTo(-6, -1); ctx.lineTo(-7, 2); ctx.moveTo(-10.5, -5); ctx.lineTo(-13, -4); ctx.stroke(); }
         if (t === "tuft") { ctx.fillStyle = darken(C1, 0.35); ctx.beginPath(); ctx.ellipse(-12, -12, 2.6, 3.6, 0.3, 0, Math.PI * 2); ctx.fill(); ink(1.2); }
+      } else if (t === "cat") { // alta, en forma de interrogación; si se asusta, se le eriza
+        const puff = mood === "dead";
+        rope(() => { ctx.beginPath(); ctx.moveTo(0, 0); ctx.quadraticCurveTo(-9, 1, -10.5, -9); ctx.quadraticCurveTo(-11.5, -17, -5.5, -16.5); }, puff ? 7.4 : 3.4, TAILC);
+        if (STRIPE) { ctx.strokeStyle = STRIPE; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.moveTo(-5.5, -1.6); ctx.lineTo(-6.4, 2.2); ctx.moveTo(-11.6, -6); ctx.lineTo(-8.4, -6.4); ctx.moveTo(-11.4, -12); ctx.lineTo(-8.6, -11.4); ctx.stroke(); }
+        if (coat === "esmoquin" || coat === "bicolor") { ctx.fillStyle = C2; ctx.beginPath(); ctx.arc(-6, -16.6, puff ? 3.4 : 1.9, 0, Math.PI * 2); ctx.fill(); }
+        if (puff) {
+          ctx.strokeStyle = OL; ctx.lineWidth = 1.2;
+          for (const [x, y, a] of [[-4, 1.4, 1.8], [-9.4, -2.6, 2.6], [-14.2, -9, 3.2], [-12.4, -17, 4], [-6.5, -21, 4.7]]) { ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + Math.cos(a) * 3.2, y + Math.sin(a) * 3.2); ctx.stroke(); }
+        }
       } else if (t === "fluffy") {
         ctx.fillStyle = C1; ctx.beginPath(); ctx.ellipse(-9, -2, 11, 5, -0.4, 0, Math.PI * 2); ctx.fill(); ink(1.6);
         ctx.fillStyle = "#ffffff"; ctx.beginPath(); ctx.ellipse(-17, -5.5, 3.6, 2.8, -0.4, 0, Math.PI * 2); ctx.fill();
@@ -4990,8 +5113,9 @@
     function ears(t) {
       const at = (x, y, a, fn) => { ctx.save(); ctx.translate(x, y); ctx.rotate(a); fn(); ctx.restore(); };
       if (t === "pointy") {
-        for (const [x, y, a] of [[hx - 6, hy - 6, -0.35], [hx + 3, hy - 8.5, 0.1]]) at(x, y, a, () => {
-          ctx.fillStyle = C1; tri(-4.5, 2, 0, -11, 4.5, 2); ctx.fill(); ink(1.8);
+        const twitch = CAT ? 0.32 * bump(worldT % 4.6, 0.32) : 0;
+        for (const [x, y, a, k] of [[hx - 6, hy - 6, -0.35, 0], [hx + 3, hy - 8.5, 0.1 + twitch, 1]]) at(x, y, a, () => {
+          ctx.fillStyle = EARC[k]; tri(-4.5, 2, 0, -11, 4.5, 2); ctx.fill(); ink(1.8);
           ctx.fillStyle = PINK; tri(-2, 0, 0, -6.5, 2, 0); ctx.fill();
           if (S.earTip) { ctx.fillStyle = S.earTip; tri(-2.3, -6.4, 0, -11, 2.3, -6.4); ctx.fill(); }
         });
@@ -5019,7 +5143,7 @@
     function snout(t) {
       ctx.lineWidth = 1.2;
       if (t === "cat" || t === "bunny") {
-        ctx.fillStyle = C2; ctx.beginPath(); ctx.ellipse(hx + 8, hy + 4, 5.5, 3.8, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = coat === "siames" ? "#6a4a38" : C2; ctx.beginPath(); ctx.ellipse(hx + 8, hy + 4, 5.5, 3.8, 0, 0, Math.PI * 2); ctx.fill();
         ctx.fillStyle = "#f28aa0"; tri(hx + 9, hy + 1.4, hx + 12.6, hy + 1.4, hx + 10.8, hy + 3.6); ctx.fill();
         ctx.strokeStyle = OL; ctx.lineWidth = 1.1;
         ctx.beginPath(); ctx.moveTo(hx + 10.8, hy + 3.6); ctx.quadraticCurveTo(hx + 9.6, hy + 6.2, hx + 7.9, hy + 5);
@@ -5071,6 +5195,7 @@
     function eyes() {
       const pos = S.eyesTop ? [[hx - 0.5, hy - 10, 2.4], [hx + 6.5, hy - 10.8, 2.6]] : [[hx + 1.5, hy - 2, 2.3], [hx + 7.4, hy - 2.4, 2.6]];
       if (S.eyesTop) for (const [x, y] of pos) { ctx.fillStyle = C1; ctx.beginPath(); ctx.arc(x, y, 4.4, 0, Math.PI * 2); ctx.fill(); ink(1.6); ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(x, y, 3.2, 0, Math.PI * 2); ctx.fill(); }
+      if (CAT && mood !== "dead") { catEyes(pos); return; }
       const dark = S.pattern === "panda" ? "#ffffff" : "#2a1c14";
       if (mood === "dead") {
         ctx.strokeStyle = S.pattern === "panda" ? "#fff" : OL; ctx.lineWidth = 1.6;
@@ -5084,6 +5209,32 @@
           if (S.pattern === "panda") { ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(x, y, r * 0.9, 0, Math.PI * 2); ctx.fill(); ctx.fillStyle = "#1b1b20"; }
           ctx.beginPath(); ctx.ellipse(x + 0.3, y, r * (S.pattern === "panda" ? 0.6 : 1), r * (S.pattern === "panda" ? 0.7 : 1.15), 0, 0, Math.PI * 2); ctx.fill();
           ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(x + 1, y - 1, 0.85, 0, Math.PI * 2); ctx.fill();
+        }
+      }
+    }
+    // ojos de gato: de color, con la pupila en rendija; el párpado baja despacio (el «beso de gato»),
+    // se cierran al lamerse y hacen ^ ^ de gusto al comer
+    function catEyes(pos) {
+      const IRIS = coat === "siames" || coat === "arcoiris" ? "#5aa9ff" : coat === "esmoquin" || coat === "carey" || C1 === "#3a3a44" ? "#f2c230" : "#8ccf4a";
+      const LIDC = coat === "siames" ? "#8a6a52" : C1;
+      const LINE = coat === "siames" || C1 === "#3a3a44" || coat === "esmoquin" || coat === "carey" ? "#f3ead8" : OL; // en los oscuros, la raya clara
+      const lid = happy || groom > 0.5 ? 1 : 0.92 * bump(worldT % 6.5, 1.1);
+      for (const [x, y, r] of pos) {
+        const ry = r * 1.2;
+        if (lid > 0.97) {
+          ctx.strokeStyle = LINE; ctx.lineWidth = 1.4;
+          ctx.beginPath(); ctx.moveTo(x - r, y); ctx.quadraticCurveTo(x, y + (happy ? -2.2 : 1.6), x + r, y); ctx.stroke();
+          continue;
+        }
+        ctx.fillStyle = IRIS; ctx.beginPath(); ctx.ellipse(x + 0.3, y, r, ry, 0, 0, Math.PI * 2); ctx.fill(); ink(1);
+        ctx.fillStyle = "#1b1410"; ctx.beginPath(); ctx.ellipse(x + 0.5, y, r * 0.3, ry * 0.86, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(x + 1.2, y - 1.2, 0.75, 0, Math.PI * 2); ctx.fill();
+        if (lid > 0.02) {
+          const ly = y - ry + 2 * ry * lid, hw = r * Math.sqrt(Math.max(0, 1 - ((ly - y) / ry) ** 2));
+          ctx.save(); ctx.beginPath(); ctx.ellipse(x + 0.3, y, r + 0.4, ry + 0.4, 0, 0, Math.PI * 2); ctx.clip();
+          ctx.fillStyle = LIDC; ctx.fillRect(x - r - 1, y - ry - 1, 2 * r + 2.6, ly - y + ry + 1);
+          ctx.restore();
+          ctx.strokeStyle = LINE; ctx.lineWidth = 1.1; ctx.beginPath(); ctx.moveTo(x + 0.3 - hw, ly); ctx.lineTo(x + 0.3 + hw, ly); ctx.stroke();
         }
       }
     }
@@ -5788,7 +5939,7 @@
     ctx.fillStyle = "#f3e6cf";
     roundRect(c.x + 20, c.y + 186, c.w - 40, 38, 14); ctx.fill();
     drawFood(counterFood(), c.x + 52, c.y + 202, 0, 0.75);
-    text((counterFood() === "jamon" ? "Comida: " : "Empanadillas: ") + eaten + "   ·   hucha " + hucha, c.x + 74, c.y + 206, 18, "#3b2414", null, 0, "left");
+    text((counterFood() === "jamon" || counterFood() === "pescado" ? "Comida: " : "Empanadillas: ") + eaten + "   ·   hucha " + hucha, c.x + 74, c.y + 206, 18, "#3b2414", null, 0, "left");
 
     const ready = worldT >= pressLockUntil;
     ctx.globalAlpha = ready ? 1 : 0.6;
@@ -6253,8 +6404,8 @@
       CHARACTERS.forEach((c, r) => {
         for (let i = 0; i < 4; i++) drawChar(dressed(c, i), 60 + i * 92, 50 + r * 72, 0, 1, 1.25, "");
       });
-      ["vino", "tequila", "camara", "jamon", "queso", "huevo", "salchicha", "pollo", "pizza", "hueso"].forEach((k, i) => {
-        drawFood(k, 30 + (i % 5) * 80, LH - 110 + Math.floor(i / 5) * 60, 0, 1, false);
+      ["vino", "tequila", "camara", "jamon", "queso", "huevo", "salchicha", "pollo", "pizza", "hueso", "pescado", "sardinas", "gamba"].forEach((k, i) => {
+        drawFood(k, 26 + (i % 7) * 58, LH - 110 + Math.floor(i / 7) * 60, 0, 1, false);
       });
       return;
     }
@@ -6482,8 +6633,9 @@
     const chica = sel.sexo === 1, at = (a, i) => a[Math.max(0, Math.min(a.length - 1, i | 0))];
     if ((sel.tipo | 0) > 0) {
       const key = SPECIES_KEYS[Math.min(SPECIES_KEYS.length, sel.tipo | 0) - 1], S = SPECIES[key];
-      const [body, belly] = at(S.colors, sel.pelaje);
+      const [body, belly, , coat] = at(S.colors, sel.pelaje);
       const look = { kind: "critter", species: key, body, belly, flag: at(CREATOR.bandera, sel.bandera)[0] };
+      if (coat) look.coat = coat;
       applyExtra(look, at(CREATOR.extra, sel.extra)[0], "#e63946");
       return look;
     }
@@ -6601,7 +6753,7 @@
     charName: (id) => { const c = CHARACTERS.find((x) => x.id === id); return !c ? id : c.custom ? (c.name ? niceName(c.name) : "Tu personaje") : c.name ? niceName(c.name) : "El gris"; },
     sfx: (n) => { try { if (snd[n]) snd[n](); } catch (e) {} },
     // Ajustes (16/11/2026)
-    VERSION: 50,
+    VERSION: 51,
     settings: () => ({ volMusica: musicOn ? Math.round(musicVol * 100) : 0, volEfectos: sfxOn ? Math.round(sfxVol * 100) : 0, ahorro: saveOn, calma: calmOn, musica: musicOn, efectos: sfxOn, vibracion: vibraOn, destellos: softFlash, calidadBaja: lowQ, descanso: restOn, nombre: store.get(NAME_KEY, "") || "", mejor: best }),
     setMusic: (on) => { setMusic(on); if (on) startMusic(); },
     setSfx,

@@ -36,7 +36,7 @@
     ["ropa", "Ropa", () => C.ropa.length, (i) => C.ropa[i][1], human],
     ["color", "Color", () => C.color.length, (i) => swatch(C.color[i]), human],
     ["pantalon", "Pantalón", () => C.pantalon.length, (i) => swatch(C.pantalon[i]), human],
-    ["pelaje", "Color", () => C.pelajes(sel.tipo).length, (i) => swatch(C.pelajes(sel.tipo)[i][0]) + C.pelajes(sel.tipo)[i][2], animal],
+    ["pelaje", "Color", () => C.pelajes(sel.tipo).length, (i) => swatch(C.pelajes(sel.tipo)[i][4] || C.pelajes(sel.tipo)[i][0]) + C.pelajes(sel.tipo)[i][2], animal],
     ["extra", "Extra", () => C.extra.length, (i) => C.extra[i][1]],
     ["bandera", "Bandera", () => C.bandera.length, (i) => EP.flagImg(C.bandera[i][0]) + esc(C.bandera[i][1])],
   ];
