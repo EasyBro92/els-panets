@@ -3004,6 +3004,159 @@
     ctx.fill();
     ctx.globalAlpha = 1;
   }
+
+  // ---------- El tiempo de cada país en la vuelta al mundo (17/12/2026) ----------
+  // Todo cae o pasa despacio y nada cambia de brillo. Cambia en la frontera, con el mismo
+  // borde suave que el paisaje. En Navidad, donde no hay tiempo propio, nieva.
+  const WEATHER = { us: "nieve", jp: "cerezo", cn: "ginkgo", in: "calendula", eg: "arena", fr: "otono", mx: "monarca" };
+  const weatherOf = (c) => WEATHER[MUNDO.ROUTE[c].id] || (xmas ? "nieve" : null);
+  const WX = Array.from({ length: 60 }, () => ({ x: Math.random(), y: Math.random(), r: Math.random(), v: Math.random(), p: Math.random() * 6.28, q: Math.random() }));
+  const wrapX = (x, m) => ((x % m) + m) % m;
+  const WP = { x: 0, y: 0 };
+  // hojas y pétalos: caen despacio, con un poco de viento hacia atrás y un vaivén suave
+  function fallPos(f, t, gt, v, wind, sway, pad) {
+    const H = gt + pad * 2;
+    WP.y = ((f.y * H + t * v) % H) - pad;
+    WP.x = wrapX(f.x * (LW + pad * 2) - t * wind - scroll * 0.14 + Math.sin(t * 0.6 + f.p) * sway, LW + pad * 2) - pad;
+  }
+  function petal(f, x, y, t, rx, ry) {
+    const rot = f.p + t * (0.3 + f.q * 0.35) * (f.q > 0.5 ? 1 : -1);
+    ry *= 0.35 + 0.65 * Math.abs(Math.cos(t * 0.7 + f.p)); // se da la vuelta despacio
+    ctx.moveTo(x + Math.cos(rot) * rx, y + Math.sin(rot) * rx);
+    ctx.ellipse(x, y, rx, ry, rot, 0, Math.PI * 2);
+  }
+  // pétalo de cerezo: estrecho por un lado y con la muesca en la punta ancha
+  function sakura(f, x, y, t, rx, ry) {
+    const rot = f.p + t * (0.3 + f.q * 0.35) * (f.q > 0.5 ? 1 : -1), c = Math.cos(rot), s = Math.sin(rot);
+    ry *= 0.35 + 0.65 * Math.abs(Math.cos(t * 0.7 + f.p));
+    ctx.moveTo(x - c * rx, y - s * rx);
+    ctx.quadraticCurveTo(x - 0.1 * rx * c + 1.5 * ry * s, y - 0.1 * rx * s - 1.5 * ry * c, x + rx * c + 0.55 * ry * s, y + rx * s - 0.55 * ry * c);
+    ctx.lineTo(x + 0.62 * rx * c, y + 0.62 * rx * s);
+    ctx.lineTo(x + rx * c - 0.55 * ry * s, y + rx * s + 0.55 * ry * c);
+    ctx.quadraticCurveTo(x - 0.1 * rx * c - 1.5 * ry * s, y - 0.1 * rx * s + 1.5 * ry * c, x - c * rx, y - s * rx);
+    ctx.closePath();
+  }
+  const WTYPES = {
+    // nieve (Estados Unidos, y en Navidad donde no hay otro tiempo): la misma de Navidad
+    nieve: { n: 44, low: 22, a: 0.85, cols: ["#ffffff"],
+      pos(f, t, gt) { const r = 1.1 + f.r * 1.9; WP.y = (f.y * gt + t * (13 + f.v * 15)) % gt; WP.x = wrapX(f.x * LW - scroll * 0.12 * r + Math.sin(t * 0.5 + f.p) * 7, LW + 10) - 5; },
+      shape(f, x, y) { const r = 1.1 + f.r * 1.9; ctx.moveTo(x + r, y); ctx.arc(x, y, r, 0, Math.PI * 2); } },
+    // Japón: pétalos de cerezo
+    cerezo: { n: 30, low: 16, a: 0.95, cols: ["#ffb8d2", "#ff9cc2"],
+      pos(f, t, gt) { fallPos(f, t, gt, 15 + f.v * 11, 9 + f.q * 9, 10, 10); },
+      shape(f, x, y, t) { const s = 1 + f.r * 0.6; sakura(f, x, y, t, 4.6 * s, 2.7 * s); } },
+    // India: pétalos de caléndula, como los de las guirnaldas
+    calendula: { n: 24, low: 12, a: 0.95, cols: ["#ff9a1f", "#ffc533"],
+      pos(f, t, gt) { fallPos(f, t, gt, 12 + f.v * 9, 6 + f.q * 6, 8, 10); },
+      shape(f, x, y, t) { const s = 1 + f.r * 0.5; petal(f, x, y, t, 3.4 * s, 2.9 * s); } },
+    // China: hojas de ginkgo, doradas y en abanico
+    ginkgo: { n: 16, low: 9, a: 1, cols: ["#f2c230", "#e5a91c"],
+      pos(f, t, gt) { fallPos(f, t, gt, 13 + f.v * 9, 6 + f.q * 6, 16, 16); },
+      shape(f, x, y, t) {
+        const s = 0.9 + f.r * 0.5, R = 6.5 * s, a = -Math.PI / 2 + 0.5 * Math.sin(t * 0.8 + f.p) + (f.q - 0.5) * 1.2, ca = Math.cos(a), sa = Math.sin(a);
+        ctx.moveTo(x, y); ctx.arc(x, y, R, a - 0.95, a - 0.08);
+        ctx.lineTo(x + ca * R * 0.74, y + sa * R * 0.74); ctx.arc(x, y, R, a + 0.08, a + 0.95); ctx.closePath();
+        // el rabito
+        ctx.moveTo(x + sa * 0.7, y - ca * 0.7); ctx.lineTo(x - ca * 4 * s, y - sa * 4 * s); ctx.lineTo(x - sa * 0.7, y + ca * 0.7); ctx.closePath();
+      } },
+    // Francia: hojas de otoño de los plátanos de París
+    otono: { n: 18, low: 10, a: 1, cols: ["#d9772b", "#b8552a", "#e3a43a"],
+      pos(f, t, gt) { fallPos(f, t, gt, 13 + f.v * 9, 6 + f.q * 6, 16, 16); },
+      shape(f, x, y, t) {
+        const s = 0.9 + f.r * 0.5, L = 6 * s, w = 6.4 * s, a = f.p + 0.6 * Math.sin(t * 0.75 + f.p), ca = Math.cos(a), sa = Math.sin(a);
+        ctx.moveTo(x + ca * L, y + sa * L);
+        ctx.quadraticCurveTo(x - sa * w, y + ca * w, x - ca * L, y - sa * L);
+        ctx.quadraticCurveTo(x + sa * w, y - ca * w, x + ca * L, y + sa * L);
+      } },
+    // Egipto: arena fina que pasa con el viento (y el aire un poco dorado)
+    arena: { n: 60, low: 30, a: 0.75, cols: ["#ddb874", "#c79b50"], haze: true,
+      pos(f, t, gt) { WP.x = wrapX(f.x * (LW + 20) - t * (30 + f.v * 38) - scroll * 0.2, LW + 20) - 10; WP.y = gt * (0.3 + 0.68 * f.y) + Math.sin(t * 0.6 + f.p) * 8; },
+      shape(f, x, y) { const s = 1.5 + f.r * 1.5; ctx.rect(x, y, s, s); } },
+    // México: mariposas monarca, solo de día
+    monarca: { n: 6, low: 4, a: 1, day: true, cols: ["#f28c18"],
+      pos(f, t, gt) { WP.x = wrapX(f.x * (LW + 80) - t * (12 + f.v * 10) - scroll * 0.16, LW + 80) - 40; WP.y = gt * (0.14 + 0.5 * f.y) + Math.sin(t * 0.45 + f.p) * 20; },
+      // cada una se pinta entera: primero el contorno negro y encima el naranja, así no se ven los círculos por dentro
+      paint(f, x, y, t, night) {
+        const s = 1 + f.r * 0.3, w = 0.3 + 0.7 * Math.abs(Math.sin(t * 5 + f.p * 3)), dark = nightTint("#2a1a10", night);
+        ctx.beginPath();
+        for (const sd of NUMS_1) {
+          const ux = x + sd * 4.6 * w * s, lx = x + sd * 3.2 * w * s;
+          ctx.moveTo(ux + 4.6 * w * s, y - 2 * s); ctx.ellipse(ux, y - 2 * s, 4.6 * w * s, 3.8 * s, 0, 0, Math.PI * 2);
+          ctx.moveTo(lx + 3.2 * w * s, y + 3 * s); ctx.ellipse(lx, y + 3 * s, 3.2 * w * s, 2.8 * s, 0, 0, Math.PI * 2);
+        }
+        ctx.strokeStyle = dark; ctx.lineWidth = 2.4; ctx.stroke();
+        ctx.fillStyle = nightTint("#f28c18", night); ctx.fill();
+        ctx.fillStyle = dark; ctx.beginPath(); ctx.ellipse(x, y + 0.5 * s, 1.1 * s, 4.6 * s, 0, 0, Math.PI * 2); ctx.fill();
+      } },
+  };
+  // 0 = todo es del mismo país; 1 = lo del país que dejas (a la izquierda de la frontera); 2 = lo del nuevo
+  let wxE = 0, wxWho = 0;
+  function wxA(x) {
+    if (!wxWho) return 1;
+    const s = smooth(clamp((x - wxE + PLACE_BAND / 2) / PLACE_BAND, 0, 1));
+    return wxWho === 1 ? 1 - s : s;
+  }
+  function wxDraw(T, m, base, night, t, gt) {
+    if (T.paint) {
+      for (let i = 0; i < m; i++) {
+        const f = WX[i]; T.pos(f, t, gt); const a = wxA(WP.x);
+        if (a <= 0.02) continue;
+        ctx.globalAlpha = base * Math.min(1, a); T.paint(f, WP.x, WP.y, t, night);
+      }
+      ctx.globalAlpha = 1;
+      return;
+    }
+    const nc = T.cols.length;
+    if (T.stroke) { ctx.strokeStyle = nightTint(T.stroke, night); ctx.lineWidth = T.lw; }
+    for (let k = 0; k < nc; k++) {
+      ctx.fillStyle = nightTint(T.cols[k], night);
+      // las que se ven enteras van todas en un solo trazo
+      ctx.globalAlpha = base; ctx.beginPath();
+      let n = 0, edge = 0;
+      for (let i = k; i < m; i += nc) {
+        const f = WX[i]; T.pos(f, t, gt); const a = wxA(WP.x);
+        if (a >= 0.98) { T.shape(f, WP.x, WP.y, t); n++; } else if (a > 0.02) edge++;
+      }
+      if (n) { ctx.fill(); if (T.stroke) ctx.stroke(); }
+      // las que están en la frontera, cada una con su transparencia
+      if (edge) for (let i = k; i < m; i += nc) {
+        const f = WX[i]; T.pos(f, t, gt); const a = wxA(WP.x);
+        if (a >= 0.98 || a <= 0.02) continue;
+        ctx.globalAlpha = base * a; ctx.beginPath(); T.shape(f, WP.x, WP.y, t); ctx.fill(); if (T.stroke) ctx.stroke();
+      }
+    }
+    ctx.globalAlpha = 1;
+  }
+  // el aire dorado de Egipto, con la misma frontera suave
+  function drawHaze(base, gt) {
+    const C = "222,184,118", on = `rgba(${C},${(0.13 * base).toFixed(3)})`, off = `rgba(${C},0)`;
+    if (!wxWho) ctx.fillStyle = on;
+    else {
+      const g = ctx.createLinearGradient(wxE - PLACE_BAND / 2, 0, wxE + PLACE_BAND / 2, 0);
+      g.addColorStop(0, wxWho === 1 ? on : off); g.addColorStop(1, wxWho === 1 ? off : on);
+      ctx.fillStyle = g;
+    }
+    ctx.fillRect(0, 0, LW, gt);
+  }
+  function drawWeather(pal) {
+    if (calmOn) return;
+    const to = weatherOf(placeTo), from = placeFrom !== placeTo ? weatherOf(placeFrom) : to;
+    const e = from !== to ? MUNDO.groundEdge(scroll) : null;
+    const t = worldT, gt = groundTop(), day = clamp(1 - pal.night * 1.4, 0, 1);
+    for (let w = 1; w <= 2; w++) {
+      if (w === 1 && (from === to || e == null)) continue; // sin frontera a la vista solo cuenta el país nuevo
+      const kind = w === 1 ? from : to;
+      if (!kind) continue;
+      wxWho = from === to || e == null ? 0 : w; wxE = e || 0;
+      const T = WTYPES[kind];
+      let base = T.a;
+      if (T.day) base *= day;
+      if (base < 0.03) continue;
+      if (T.haze) drawHaze(1 - pal.night * 0.7, gt);
+      wxDraw(T, lowQ ? T.low : T.n, base, pal.night * (kind === "nieve" ? 0.5 : 0.6), t, gt);
+    }
+    wxWho = 0;
+  }
   // una tira de luces que da la vuelta al pilar; se pinta una vez y se repite como un papel pintado
   const XL_W = 66, XL_H = 58, XL_COLS = ["#ff4646", "#ffd23f", "#46d873", "#4aa8ff", "#ff6fd0"];
   const XL_T = [0.1, 0.3, 0.5, 0.7, 0.9];
@@ -6053,7 +6206,7 @@
     drawSky(pal);
     if (!lowQ) drawClouds(pal);
     drawScenery(pal);
-    if (xmas) drawXmasSnow(pal);
+    if (worldOn()) drawWeather(pal); else if (xmas) drawXmasSnow(pal);
     for (let i = 0; i < cols.length; i++) drawColumn(cols[i], pal.night);
     for (let i = 0; i < cols.length; i++) {
       const c = cols[i];
@@ -6775,7 +6928,7 @@
     charName: (id) => { const c = CHARACTERS.find((x) => x.id === id); return !c ? id : c.custom ? (c.name ? niceName(c.name) : "Tu personaje") : c.name ? niceName(c.name) : "El gris"; },
     sfx: (n) => { try { if (snd[n]) snd[n](); } catch (e) {} },
     // Ajustes (16/11/2026)
-    VERSION: 52,
+    VERSION: 53,
     settings: () => ({ volMusica: musicOn ? Math.round(musicVol * 100) : 0, volEfectos: sfxOn ? Math.round(sfxVol * 100) : 0, ahorro: saveOn, calma: calmOn, musica: musicOn, efectos: sfxOn, vibracion: vibraOn, destellos: softFlash, calidadBaja: lowQ, descanso: restOn, nombre: store.get(NAME_KEY, "") || "", mejor: best }),
     setMusic: (on) => { setMusic(on); if (on) startMusic(); },
     setSfx,
