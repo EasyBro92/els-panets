@@ -74,7 +74,7 @@
   <div id="adminOverlay" class="overlay hidden">
     <div class="nameCard wideCard">
       <div class="nameTitle">Panel del admin</div>
-      <div id="adminTabs" class="tabs"><button type="button" data-tab="tiempo" class="on">Tiempo</button><button type="button" data-tab="ajustes">Ajustes</button></div>
+      <div id="adminTabs" class="tabs"><button type="button" data-tab="tiempo" class="on">Tiempo</button><button type="button" data-tab="trampas">Ranking</button><button type="button" data-tab="ajustes">Ajustes</button></div>
       <div id="adminBody" class="adminBody"></div>
       <button id="adminClose" class="bigBtn" type="button">Cerrar</button>
       <button id="adminLogout" class="ghostBtn" type="button">Salir del modo admin</button>
@@ -274,6 +274,7 @@
   btn.addEventListener("pointerdown", (e) => e.stopPropagation());
 })();
 </script>
+<script src="reloj.js"></script>
 <script type="module" src="firebase-leaderboard.js"></script>
 <script src="famosos.js"></script>
   <script src="calle.js"></script>

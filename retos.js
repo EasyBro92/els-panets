@@ -30,11 +30,17 @@
       <div id="rtTop" class="rtTop"><div class="aEmpty">Cargando…</div></div>
       <button type="button" id="rtPlayDaily" class="bigBtn">Jugar el reto de hoy</button>`;
     if (!lb() || !lb().dailyTop) { $("rtTop").innerHTML = '<div class="aEmpty">Sin conexión</div>'; return; }
-    lb().dailyTop(day).then((rows) => {
-      if (tab !== "diario") return;
-      const me = lb().myId();
-      $("rtTop").innerHTML = rows.length ? "<ol>" + rows.slice(0, 10).map((r, i) => `<li class="${r.id === me ? "me" : ""}"><span>${i + 1}</span>${EP.flagImg(r.flag)}<b>${esc(r.name)}</b><i>${r.score}</i></li>`).join("") + "</ol>"
+    const o = { semilla: EP.dailySeed(day) }; // cada marca se comprueba repitiendo su vuelo por el recorrido de hoy
+    const pinta = (todas) => {
+      if (tab !== "diario" || !$("rtTop")) return;
+      const me = lb().myId(), rows = EP.limpia(todas, o);
+      $("rtTop").innerHTML = rows.length ? "<ol>" + rows.slice(0, 10).map((r, i) => `<li class="${r.id === me ? "me" : ""}"><span>${i + 1}</span>${EP.flagImg(r.flag)}<b>${esc(EP.cleanName(r.name))}</b><i>${r.pend ? "…" : r.score}</i></li>`).join("") + "</ol>"
         : '<div class="aEmpty">Nadie ha jugado todavía hoy. ¡Sé el primero!</div>';
+      return rows;
+    };
+    lb().dailyTop(day).then((todas) => {
+      const rows = pinta(todas);
+      if (rows && rows.some((r) => r.pend)) EP.mirar(todas.map((r) => r.q), () => pinta(todas));
     }).catch(() => { $("rtTop").innerHTML = '<div class="aEmpty">No se pudo cargar. Revisa la conexión.</div>'; });
   }
   let diaJugado = "";
@@ -43,8 +49,8 @@
     let rv = null;
     try {
       const rows = lb() && lb().dailyTop ? await lb().dailyTop(day) : [];
-      const me = lb().myId(), top = rows.find((r) => r.id !== me);
-      if (top) { const y = await lb().dailyGhost(day, top.id); if (y && y.length) rv = { name: top.name, score: top.score, y }; }
+      const me = lb().myId(), top = EP.limpia(rows, { semilla: EP.dailySeed(day) }).find((r) => r.id !== me && !r.pend);
+      if (top) { const y = await lb().dailyGhost(day, top.id); if (y && y.length) rv = { name: EP.cleanName(top.name), score: top.score, y }; }
     } catch (e) {}
     ov.classList.add("hidden");
     diaJugado = day; // aunque se acabe pasada la medianoche, la marca es del día en que se empezó
@@ -73,7 +79,10 @@
   function showAccept(r) {
     // en plena partida no se tapa la pantalla: se espera a que acabe
     if (document.body.classList.contains("enJuego")) { setTimeout(() => showAccept(r), 1000); return; }
-    $("rtAcceptTxt").textContent = r.name + " te reta: ha hecho " + r.score + " puntos en este recorrido. ¿Le ganas?";
+    r.name = EP.cleanName(r.name);
+    // si la marca no trae un vuelo que la demuestre, se dice
+    const cierto = r.q ? EP.vale(r.q, r.score, 0, { ya: true }) : false;
+    $("rtAcceptTxt").textContent = r.name + (cierto === false ? " te reta y dice que hizo " + r.score + " puntos (sin comprobar). ¿Le ganas?" : " te reta: ha hecho " + r.score + " puntos en este recorrido. ¿Le ganas?");
     $("rtAccept").classList.remove("hidden");
     $("rtAcceptGo").onclick = () => {
       $("rtAccept").classList.add("hidden"); ov.classList.add("hidden");
@@ -89,7 +98,7 @@
     $("rtShareCode").textContent = "";
     $("rtShareWa").classList.add("hidden");
     let code;
-    try { code = await lb().createChallenge(myName() || "Alguien", info.score, info.seed, info.y, info.char); }
+    try { code = await lb().createChallenge(myName() || "Alguien", info.score, info.seed, info.y, info.char, info.q); }
     catch (e) { txt.textContent = "No se pudo crear el reto. Revisa la conexión."; return; }
     // en la app el juego va por https://els.panets/, que no existe fuera: el enlace es el de la web
     const url = (location.hostname === "els.panets" ? "https://easybro92.github.io/els-panets/" : location.origin + location.pathname.replace(/index\.html$/, "")) + "?reto=" + code;
@@ -161,7 +170,7 @@
   EP.on("partidaFin", (d) => {
     if (d.mode !== "diario" || !lb() || !lb().submitDaily) return;
     if (!d.name) return; // sin nombre no sale en la lista (se pide al batir un récord)
-    lb().submitDaily(diaJugado || EP.todayKey(), d.name, d.score, d.flag, d.y);
+    lb().submitDaily(diaJugado || EP.todayKey(), d.name, d.score, d.flag, d.y, d.q);
   });
 
   // ¿se ha abierto el juego con un enlace de reto? (?reto=ABCDE)

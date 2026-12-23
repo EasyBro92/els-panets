@@ -112,7 +112,10 @@ function readRankCache() {
   try { const c = JSON.parse(ls.get(RANK_CACHE) || "null"); if (c && Array.isArray(c.rows)) rankMem = c; } catch (e) {}
   return rankMem;
 }
-function saveRankCache(rows, at) { rankMem = { at, rows }; ls.set(RANK_CACHE, JSON.stringify(rankMem)); }
+function saveRankCache(rows, at) { rankMem = { at, rows }; const t = JSON.stringify(rankMem); if (t.length < 500000) ls.set(RANK_CACHE, t); }
+const millis = (t) => (t && t.toMillis ? t.toMillis() : Number(t) || 0);
+// q: la prueba del vuelo (sus toques); t: cuándo se hizo esa marca
+const fila = (d) => { const x = d.data(); return { id: d.id, name: String(x.name || ""), score: Number(x.score) || 0, flag: x.flag ? String(x.flag) : "", q: typeof x.q === "string" ? x.q : "", t: millis(x.antes || x.ts) }; };
 // Devuelve los 50 mejores. Sin conexión, lo último guardado.
 function ranking(force) {
   const c = readRankCache();
@@ -121,7 +124,7 @@ function ranking(force) {
   rankBusy = (async () => {
     try {
       const snap = await withTimeout(getDocs(query(collection(db, RANKING), orderBy("score", "desc"), limit(TOP))));
-      const rows = snap.docs.map((d) => { const x = d.data(); return { id: d.id, name: String(x.name || ""), score: Number(x.score) || 0, flag: x.flag ? String(x.flag) : "" }; });
+      const rows = snap.docs.map(fila);
       saveRankCache(rows, Date.now());
       return rows;
     } catch (e) {
@@ -142,27 +145,31 @@ function patchRankCache(row) {
   saveRankCache(rows.slice(0, TOP), c.at);
 }
 
-// Envía el récord (o el nombre nuevo). Devuelve "ok", "rechazado" (no volver a intentarlo) o "sin-red".
-async function submitScore(name, score, tacos, flag) {
+// Envía el récord con su prueba (o el nombre nuevo). pr = { p: puntos, q: los toques del vuelo, f: comidas }.
+// Devuelve "ok", "espera" (la base no lo admite todavía: se vuelve a intentar) o "sin-red".
+// 23/12/2026: sin prueba ya no se sube un récord; los demás móviles la repiten y, si no sale, no lo enseñan.
+const TOPE = 5000;
+async function submitScore(name, flag, pr) {
   if (!online()) return "sin-red";
   try {
-    const id = myId(), b = writeBatch(db);
-    const data = {
-      name: String(name).slice(0, 12),
-      score: Math.max(0, Math.min(9999, Math.round(score))),
-      tacos: Math.max(0, Math.min(99999, Math.round(tacos || 0))),
-      ts: serverTimestamp(),
-    };
-    if (flag) data.flag = String(flag).slice(0, 6);
+    const id = myId(), ref = doc(db, RANKING, id), s = await withTimeout(getDoc(ref)), o = s.exists() ? s.data() : null;
+    const n = String(name).slice(0, 12), f = flag ? String(flag).slice(0, 6) : "";
+    let data = null;
+    if (pr && pr.q && pr.p > (o ? Number(o.score) || 0 : 0)) {
+      data = { name: n, score: Math.min(TOPE, Math.round(pr.p)), tacos: Math.max(0, Math.min(99999, Math.round(pr.f || 0))), ts: serverTimestamp(), q: pr.q };
+    } else if (o && (o.name !== n || (o.flag || "") !== f)) {
+      data = { name: n, score: o.score, tacos: o.tacos || 0, ts: serverTimestamp(), antes: o.antes || o.ts }; // solo cambia el nombre
+      if (o.q) data.q = o.q;
+    }
+    if (!data) return "ok";
+    if (f) data.flag = f;
+    const b = writeBatch(db);
     b.set(doc(db, LLAVES, id), { clave: secretKey(), ts: serverTimestamp() });
-    b.set(doc(db, RANKING, id), data);
+    b.set(ref, data);
     await withTimeout(b.commit());
-    patchRankCache({ id, name: data.name, score: data.score, flag: data.flag || "" });
+    patchRankCache({ id, name: n, score: data.score, flag: f, q: data.q || "", t: data.antes ? millis(data.antes) : Date.now() });
     return "ok";
-  } catch (e) {
-    if (e && e.code === "permission-denied") return "rechazado";
-    return "sin-red";
-  }
+  } catch (e) { return e && e.code === "permission-denied" ? "espera" : "sin-red"; }
 }
 
 // ---------- Ajustes que activa el admin ----------
@@ -187,7 +194,8 @@ async function loadConfig(force) {
 // Se cuentan los segundos con el juego a la vista y se envían cada 3 minutos
 // (y al ocultar la app). Los días de hace más de 30 se borran de la ficha.
 const dayOf = (d) => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
-const today = () => dayOf(new Date());
+const RELOJ = window.ElsPanetsReloj;
+const today = () => dayOf(RELOJ.hoy());
 const DAYS_KEY = "elsPanetsDias", KEEP_DAYS = 30;
 function knownDays() {
   try { const a = JSON.parse(ls.get(DAYS_KEY) || "null"); if (Array.isArray(a)) return a; } catch (e) {}
@@ -291,19 +299,35 @@ async function adminSetConfig(patch) {
   return loadConfig(true);
 }
 
+// Quitar a un tramposo (23/12/2026): su ficha se borra del ranking y no puede volver a escribirla.
+// A quien tiene cuenta se le esconde además del ranking de carreras (lista «vetados» de los ajustes).
+async function adminRanking() { return (await withTimeout(getDocs(query(collection(db, RANKING), orderBy("score", "desc"), limit(TOP))))).docs.map(fila); }
+async function adminVeta(id, usuario) {
+  const cfg = await loadConfig(true), lista = (Array.isArray(cfg.vetados) ? cfg.vetados : []).filter((x) => x !== id).concat(id).slice(-300);
+  if (!usuario) {
+    await adminWrite("elsPanetsVetados", id, {});
+    const hoy = today();
+    await withTimeout(deleteDoc(doc(db, RANKING, id)));
+    await deleteDoc(doc(db, DAILY, hoy, "fichas", id)).catch(() => {});
+  }
+  await adminSetConfig({ vetados: lista });
+  rankMem = null; ls.del(RANK_CACHE);
+}
+
 // ---------- Reto del día (17/11/2026) ----------
 // Una ficha por jugador y día con su mejor marca, y aparte su fantasma (alturas, 30 por
 // segundo). Se escribe con la misma llave secreta que el ranking.
 const DAILY = "elsPanetsReto";
 const isDay = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d);
-async function submitDaily(day, name, score, flag, ys) {
+async function submitDaily(day, name, score, flag, ys, q) {
   if (!online() || !isDay(day) || !name) return "sin-red";
   const key = "elsPanetsRetoMio", mine = JSON.parse(ls.get(key) || "{}");
   if (mine.day === day && mine.score >= score) return "igual";
   try {
     const id = myId(), b = writeBatch(db);
     b.set(doc(db, LLAVES, id), { clave: secretKey(), ts: serverTimestamp() });
-    const data = { name: String(name).slice(0, 12), score: Math.max(0, Math.min(9999, Math.round(score))), ts: serverTimestamp() };
+    const data = { name: String(name).slice(0, 12), score: Math.max(0, Math.min(TOPE, Math.round(score))), ts: serverTimestamp() };
+    if (q) data.q = q;
     if (flag) data.flag = String(flag).slice(0, 6);
     b.set(doc(db, DAILY, day, "fichas", id), data);
     b.set(doc(db, DAILY, day, "fantasmas", id), { y: (ys || []).slice(0, 9000).map((v) => Math.round(v) | 0), ts: serverTimestamp() });
@@ -319,7 +343,7 @@ async function dailyTop(day) {
   if (dailyMem && dailyMem.day === day && Date.now() - dailyMem.at < 120000) return dailyMem.rows;
   const snap = await withTimeout(getDocs(query(collection(db, DAILY, day, "fichas"), orderBy("score", "desc"), limit(20))));
   if (snap.empty && snap.metadata.fromCache) throw new Error("sin-red"); // sin conexión no es «nadie ha jugado»
-  const rows = snap.docs.map((d) => { const x = d.data(); return { id: d.id, name: String(x.name || ""), score: Number(x.score) || 0, flag: x.flag ? String(x.flag) : "" }; });
+  const rows = snap.docs.map(fila);
   dailyMem = { day, at: Date.now(), rows };
   return rows;
 }
@@ -330,15 +354,15 @@ async function dailyGhost(day, id) {
 // ---------- Retar a un amigo ----------
 // Un código de 5 letras guarda el recorrido (semilla), la marca y el fantasma.
 const RETOS = "elsPanetsRetos", CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-async function createChallenge(name, score, seed, ys, ch) {
+async function createChallenge(name, score, seed, ys, ch, q) {
   if (!online()) throw new Error("sin-red");
   for (let tries = 0; tries < 4; tries++) {
     const code = Array.from(crypto.getRandomValues(new Uint8Array(5)), (b) => CODE_CHARS[b % CODE_CHARS.length]).join("");
     try {
-      await withTimeout(setDoc(doc(db, RETOS, code), {
-        name: String(name || "Alguien").slice(0, 12), score: Math.max(0, Math.min(9999, Math.round(score))), seed: seed >>> 0,
-        y: (ys || []).slice(0, 9000).map((v) => Math.round(v) | 0), char: String(ch || "").slice(0, 20), ts: serverTimestamp(),
-      }), 15000);
+      const data = { name: String(name || "Alguien").slice(0, 12), score: Math.max(0, Math.min(TOPE, Math.round(score))), seed: seed >>> 0,
+        y: (ys || []).slice(0, 9000).map((v) => Math.round(v) | 0), char: String(ch || "").slice(0, 20), ts: serverTimestamp() };
+      if (q) data.q = q;
+      await withTimeout(setDoc(doc(db, RETOS, code), data), 15000);
       return code;
     } catch (e) { if (!(e && e.code === "permission-denied")) throw e; }
   }
@@ -356,7 +380,7 @@ window.TacoLeaderboard = {
   submitDaily, dailyTop, dailyGhost, createChallenge, getChallenge,
   getConfig: () => config, loadConfig,
   deleteMyData,
-  isAdmin, adminLogin, adminLogout, adminList, adminSetConfig,
+  isAdmin, adminLogin, adminLogout, adminList, adminSetConfig, adminRanking, adminVeta,
 };
 loadConfig().then(() => window.dispatchEvent(new Event("elsPanetsConfig")));
 window.dispatchEvent(new Event("tacoLeaderboardReady"));

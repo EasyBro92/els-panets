@@ -5,6 +5,8 @@
 //  · «Con amigos»: una sala con código (WhatsApp, QR o aviso a un amigo de la cuenta).
 // Va por la Realtime Database de mr-taco-president (europe-west1). Solo se conecta mientras estás en
 // una carrera, y al salir se desconecta (el plan gratis admite 100 conexiones a la vez).
+// 23/12/2026: cada puesto tiene su llave secreta en llaves2, que nadie puede leer. Todo lo que se escribe va
+// en un solo envío con la llave de tu puesto y un número que cambia: nadie puede mover, echar ni renombrar a otro.
 // Las reglas están en apk/llave/directo.rules.json (se publican con node apk/llave/directo.mjs).
 const DB_URL = "https://mr-taco-president-default-rtdb.europe-west1.firebasedatabase.app";
 const SDK = "https://www.gstatic.com/firebasejs/10.14.1/";
@@ -15,8 +17,8 @@ const $ = (id) => document.getElementById(id);
 const esc = (t) => String(t == null ? "" : t).replace(/[<>&"']/g, "");
 const ov = $("liveOverlay"), titleEl = $("liveTitle"), bodyEl = $("liveBody"), leaveBtn = $("liveLeave");
 const SLOTS = [1, 2, 3, 4, 5, 6, 7, 8];
-const GRID_WAIT = 11000;   // lo que espera una parrilla abierta desde que la abre el primero
-const JOIN_LIMIT = 5200;   // con menos de esto para la salida, ya no se entra: se abre otra
+const GRID_WAIT = 12500;   // lo que espera una parrilla abierta desde que la abre el primero
+const JOIN_LIMIT = 6600;   // con menos de esto para la salida, ya no se entra: se abre otra
 const LEAD = 4000;         // cuánto antes de la salida se quita la ventana y se ve la parrilla
 const BOT_NAMES = ["", "Robot Pau", "Robot Lola", "Robot Nil", "Robot Marta", "Robot Quim", "Robot Rita", "Robot Blai", "Robot Ona"];
 const BOT_CHARS = ["", "polo:1", "nuria:1", "maykel:0", "maria:2", "chaqueta:0", "pamela:1", "blanco:1", "deportista:2"];
@@ -28,23 +30,27 @@ const serverNow = () => Date.now() + offset;
 const withTimeout = (p, ms) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error("sin-red")), ms || 10000))]);
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// id de este móvil para la carrera (no es el de ranking)
-function myKey() {
-  let k = null;
-  try { k = localStorage.getItem("elsPanetsDirectoId"); } catch (e) {}
-  if (!k || !/^[a-z0-9]{8}$/.test(k)) {
-    k = Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => "abcdefghijklmnopqrstuvwxyz0123456789"[b % 36]).join("");
-    try { localStorage.setItem("elsPanetsDirectoId", k); } catch (e) {}
-  }
-  return k;
+const alAzar = (n) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) => "abcdefghijklmnopqrstuvwxyz0123456789"[b % 36]).join("");
+function guardado(k, n) {
+  let v = null;
+  try { v = localStorage.getItem(k); } catch (e) {}
+  if (!v || !new RegExp("^[a-z0-9]{" + n + "}$").test(v)) { v = alAzar(n); try { localStorage.setItem(k, v); } catch (e) {} }
+  return v;
 }
+// id de este móvil para la carrera (no es el de ranking): lo ven los demás; la llave, no
+const myKey = () => guardado("elsPanetsDirectoId", 8), secreta = () => guardado("elsPanetsDirectoLlave", 20);
+let nEnvio = 0;
+const llave = () => ({ k: secreta(), q: Date.now().toString(36) + "-" + (nEnvio++).toString(36) + alAzar(4) });
+// lo que se escribe en la carrera: rutas dentro de la sala, siempre con la llave de mi puesto
+function envio(code, slot, o) { const u = { ["llaves2/" + code + "/" + slot]: llave() }; for (const k of Object.keys(o)) u["carreras2/" + code + "/" + k] = o[k]; return u; }
+const manda = (o) => fb.m.update(fb.m.ref(fb.db), envio(room.code, room.slot, o));
 const newCode = () => Array.from(crypto.getRandomValues(new Uint8Array(5)), (b) => CODE_CHARS[b % CODE_CHARS.length]).join("");
 const shareBase = () => (location.hostname === "els.panets" ? PUBLIC : location.origin + location.pathname.replace(/index\.html$/, ""));
 const linkFor = (code) => shareBase() + "?sala=" + code;
 const seedFor = (code, r) => { let h = 2166136261; for (const ch of "carrera" + code + r) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; };
 function meNode() {
   const p = EP.playerInfo(), look = EP.raceMe();
-  const n = { k: myKey(), n: String(p.name || "Jugador").slice(0, 16), c: String(look.c || "gris").slice(0, 24) };
+  const n = { i: myKey(), n: String(p.name || "Jugador").slice(0, 16), c: String(look.c || "gris").slice(0, 24) };
   if (look.sel) n.x = look.sel;
   if (p.flag) n.f = String(p.flag).slice(0, 8);
   const u = window.ElsPanetsCuenta && window.ElsPanetsCuenta.user();
@@ -67,44 +73,52 @@ async function net() {
   return fb;
 }
 const at = (path) => fb.m.ref(fb.db, path);
-const base = () => "carreras/" + room.code;
+const base = () => "carreras2/" + room.code;
 // estar en la carrera: si se corta la conexión, el servidor quita tu sitio solo
 function presence() {
   if (!room || !fb) return;
-  const r = at(base() + "/j/" + room.slot);
-  fb.m.onDisconnect(r).remove().catch(() => {});
-  fb.m.update(r, meNode()).catch(() => { if (room) { toast("Te has quedado fuera de la carrera."); leave(); } });
+  const n = meNode(), o = {};
+  for (const k of Object.keys(n)) o["j/" + room.slot + "/" + k] = n[k];
+  fb.m.onDisconnect(fb.m.ref(fb.db)).update(envio(room.code, room.slot, { ["j/" + room.slot]: null })).catch(() => {});
+  manda(o).catch(() => { if (room) { toast("Te has quedado fuera de la carrera."); leave(); } });
 }
 
 // ---------- crear, entrar y salir ----------
-async function create(code, tipo, inicio) {
+async function create(code, tipo, inicio, parrilla) {
   const { m } = fb;
   cleanOld();
-  await withTimeout(m.update(m.ref(fb.db), {
-    ["carreras/" + code]: { creada: m.serverTimestamp(), tipo, ronda: inicio ? 1 : 0, semilla: inicio ? seedFor(code, 1) : 0, inicio: inicio || 0, robots: 1, j: { 1: meNode() } },
-    ["limpiarc/" + Math.round(serverNow()) + "_" + code]: code,
-  }), 12000);
+  await withTimeout(m.update(m.ref(fb.db), Object.assign({
+    ["llaves2/" + code + "/1"]: llave(),
+    ["carreras2/" + code]: { creada: m.serverTimestamp(), tipo, ronda: inicio ? 1 : 0, semilla: inicio ? seedFor(code, 1) : 0, inicio: inicio || 0, robots: 1, j: { 1: meNode() } },
+    ["limpiarc2/" + Math.round(serverNow()) + "_" + code]: code,
+  }, parrilla ? { parrilla2: { c: code, t: inicio, n: 1 } } : {})), 12000);
   enter(code, 1, tipo);
 }
-// devuelve "" si se ha entrado; si no, por qué no
-async function join(code, tries) {
+// devuelve "" si se ha entrado; si no, por qué no. p: la parrilla abierta de la que se viene
+async function join(code, tries, p) {
   code = String(code || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
   if (code.length !== 5) return "Escribe las 5 letras del código.";
   if (room && room.code === code) { show(); return ""; }
   if (room) await leave(true);
   await net();
-  const { m } = fb, k = myKey();
+  const { m } = fb;
   let snap = null;
-  for (let i = 0; i <= (tries || 0); i++) { snap = await withTimeout(m.get(at("carreras/" + code))); if (snap.exists()) break; if (i < tries) await wait(350); }
+  for (let i = 0; i <= (tries || 0); i++) { snap = await withTimeout(m.get(at("carreras2/" + code))); if (snap.exists()) break; if (i < tries) await wait(350); }
   if (!snap.exists()) {
-    const vieja = await withTimeout(m.get(at("salas/" + code + "/creada"))).catch(() => null);
+    const vieja = await withTimeout(m.get(at("carreras/" + code + "/creada"))).catch(() => null);
     return vieja && vieja.exists() ? "Tu amigo tiene el juego sin actualizar. Que lo cierre, lo abra otra vez y te invite de nuevo." : "No existe esa carrera (o ya se cerró).";
   }
-  for (let i = 0; i < 4; i++) {
-    const j = snap.val().j || {}, mine = SLOTS.find((s) => j[s] && j[s].k === k), slot = mine || SLOTS.find((s) => !j[s]);
+  for (let i = 0; i < 5; i++) {
+    const j = snap.val().j || {}, slot = SLOTS.find((s) => !j[s]);
     if (!slot) return "La carrera está completa: ya son ocho.";
-    try { await withTimeout(m.set(at("carreras/" + code + "/j/" + slot), meNode())); enter(code, slot, snap.val().tipo); return ""; }
-    catch (e) { snap = await withTimeout(m.get(at("carreras/" + code))); if (!snap.exists()) break; } // otro cogió ese sitio a la vez: el siguiente
+    const u = envio(code, slot, { ["j/" + slot]: meNode() });
+    if (p && slot === p.n + 1) u.parrilla2 = { c: p.c, t: p.t, n: slot }; // en la parrilla, cuántos van
+    try { await withTimeout(m.update(m.ref(fb.db), u)); enter(code, slot, snap.val().tipo); return ""; }
+    catch (e) { // otro cogió ese sitio a la vez: el siguiente
+      if (p) p = (await withTimeout(m.get(at("parrilla2"))).catch(() => null) || { val: () => null }).val();
+      if (p && p.c !== code) p = null;
+      snap = await withTimeout(m.get(at("carreras2/" + code))); if (!snap.exists()) break;
+    }
   }
   return "No se pudo entrar. Prueba otra vez.";
 }
@@ -131,36 +145,39 @@ async function leave(quiet) {
   try { r.unsub(); } catch (e) {}
   if (!quiet) EP.raceLeave();
   if (!fb) return;
-  const mine = at("carreras/" + r.code + "/j/" + r.slot), others = r.data && r.data.j ? Object.keys(r.data.j).filter((s) => Number(s) !== r.slot).length : 0;
-  try { await fb.m.onDisconnect(mine).cancel(); } catch (e) {}
-  try { await withTimeout(fb.m.remove(mine), 5000); if (!others) await withTimeout(fb.m.remove(at("carreras/" + r.code)), 5000); } catch (e) {}
+  const raiz = fb.m.ref(fb.db), others = r.data && r.data.j ? Object.keys(r.data.j).filter((s) => Number(s) !== r.slot).length : 0;
+  try { await fb.m.onDisconnect(raiz).cancel(); } catch (e) {}
+  try {
+    await withTimeout(fb.m.update(raiz, envio(r.code, r.slot, { ["j/" + r.slot]: null })), 5000);
+    if (!others) await withTimeout(fb.m.update(raiz, { ["carreras2/" + r.code]: null, ["llaves2/" + r.code]: null }), 5000);
+  } catch (e) {}
   if (!room && !quiet) fb.m.goOffline(fb.db);
 }
 // las carreras de hace más de un día se borran solas al crear una nueva
 async function cleanOld() {
   try {
     const { db, m } = fb;
-    const s = await withTimeout(m.get(m.query(m.ref(db, "limpiarc"), m.orderByKey(), m.endAt(String(Math.round(serverNow() - 86400000 - 600000))), m.limitToFirst(10))));
+    const s = await withTimeout(m.get(m.query(m.ref(db, "limpiarc2"), m.orderByKey(), m.endAt(String(Math.round(serverNow() - 86400000 - 600000))), m.limitToFirst(10))));
     const jobs = [];
-    s.forEach((c) => { jobs.push(m.remove(at("carreras/" + c.val())).catch(() => {}).then(() => m.remove(at("limpiarc/" + c.key))).catch(() => {})); });
+    s.forEach((c) => { jobs.push(m.update(m.ref(db), { ["carreras2/" + c.val()]: null, ["llaves2/" + c.val()]: null }).catch(() => {}).then(() => m.remove(at("limpiarc2/" + c.key))).catch(() => {})); });
     await Promise.all(jobs);
   } catch (e) {}
 }
 
 // ---------- carrera abierta: una sola parrilla esperando en toda la base de datos ----------
+// La parrilla apunta a una sala que existe y con ese puesto ocupado (lo miran las reglas): ya no se puede
+// poner una inventada. Y si algo falla, se corre igual, en una propia con robots.
 async function runOpen(tries) {
   await net();
-  const code = newCode();
-  let got = null;
-  await withTimeout(fb.m.runTransaction(at("parrilla"), (cur) => {
-    const now = serverNow();
-    if (cur && cur.n < SLOTS.length && cur.t - now > JOIN_LIMIT && cur.t - now < GRID_WAIT + 3000) { got = { c: cur.c, t: cur.t, mine: false }; return { c: cur.c, t: cur.t, n: cur.n + 1 }; }
-    got = { c: code, t: Math.round(now + GRID_WAIT), mine: true };
-    return { c: got.c, t: got.t, n: 1 };
-  }, { applyLocally: false }), 10000);
-  if (got.mine) { await create(got.c, "abierta", got.t); return; }
-  const err = await join(got.c, 6);
-  if (err) { if ((tries || 0) < 2) return runOpen((tries || 0) + 1); throw new Error(err); }
+  const p = (await withTimeout(fb.m.get(at("parrilla2")), 10000)).val(), now = serverNow();
+  if (p && p.n < SLOTS.length && p.t - now > JOIN_LIMIT && p.t - now < GRID_WAIT + 3000) {
+    if (!(await join(p.c, 2, p))) return;
+  } else {
+    try { await create(newCode(), "abierta", Math.round(now + GRID_WAIT), true); return; }
+    catch (e) { if (!/permission/i.test(String(e && (e.code || e.message)))) throw e; } // otro la ha abierto a la vez
+  }
+  if ((tries || 0) < 2) return runOpen((tries || 0) + 1);
+  await create(newCode(), "abierta", Math.round(serverNow() + 7000), false);
 }
 async function createFriends() {
   await net();
@@ -175,7 +192,8 @@ function startFriends() {
   const d = room && room.data;
   if (!d || raceLeft(d) > 0) return;
   const r = (d.ronda || 0) + 1;
-  fb.m.update(at(base()), { ronda: r, semilla: seedFor(room.code, r), inicio: Math.round(serverNow() + 5200) }).catch(() => toast("No se pudo empezar. Revisa la conexión."));
+  manda({ ronda: r, semilla: seedFor(room.code, r), inicio: Math.round(serverNow() + 5200), por: String(room.slot) })
+    .catch(() => setTimeout(() => { if (room && room.data && !(raceLeft(room.data) > 0)) toast("No se pudo empezar. Prueba otra vez."); }, 900)); // si otro ha dado la salida a la vez, sale igual
 }
 // milisegundos que quedan de la carrera que está en marcha (0 si no hay)
 const raceLeft = (d) => (d && d.inicio > 0 ? Math.max(0, d.inicio + EP.RACE_SECS * 1000 - serverNow()) : 0);
@@ -199,7 +217,7 @@ $("lvEmo").addEventListener("click", (e) => {
   emoAt = Date.now();
   const i = Number(b.dataset.e);
   floatEmo(i, room.slot);
-  fb.m.set(at(base() + "/j/" + room.slot + "/e"), { i, t: Date.now() }).catch(() => {});
+  manda({ ["j/" + room.slot + "/e"]: { i, t: Date.now() } }).catch(() => {});
 });
 
 // ---------- lo que pasa en la carrera ----------
@@ -260,12 +278,13 @@ function sendTick() {
   if (t - room.sent < 120) return;
   room.sent = t;
   if (humans(room.data).length < 2) return; // con robots nada más, no hace falta mandar nada
-  fb.m.set(at(base() + "/j/" + room.slot + "/p"), { r: room.round, t, d: Math.round(st.d), y: Math.round(st.y) }).catch(() => {});
+  manda({ ["j/" + room.slot + "/p"]: { r: room.round, t, d: Math.round(st.d), y: Math.round(st.y) } }).catch(() => {});
 }
 EP.on("carreraFin", (r) => {
   if (!room || !fb) return;
   room.endAt = Date.now();
-  fb.m.set(at(base() + "/j/" + room.slot + "/fin"), { r: room.round, d: Math.round(r.d) }).catch(() => {});
+  const fin = { r: room.round, d: Math.round(r.d) }, llega = () => (room && room.round === fin.r ? manda({ ["j/" + room.slot + "/fin"]: fin }) : Promise.resolve());
+  llega().catch(() => setTimeout(() => llega().catch(() => {}), 1200)); // si el reloj del servidor aún no llega al final, otra vez
   setTimeout(() => { if (room) { room.view = "fin"; updateTable(); show(); } }, 1500);
 });
 // la clasificación: se da por buena cuando han llegado todas las marcas (o a los 5 segundos)
@@ -276,17 +295,23 @@ function updateTable() {
   room.counted = true;
   const people = room.table.filter((r) => !r.bot), pos = people.findIndex((r) => r.me), all = room.table.findIndex((r) => r.me);
   const w = room.table[0]; if (!w.bot) room.wins[w.id] = (room.wins[w.id] || 0) + 1;
-  if (people.length > 1) room.pay = window.ElsPanetsCuenta ? window.ElsPanetsCuenta.duelo(pos === 0 ? "w" : "l") : 0;
+  if (people.length > 1) {
+    // la victoria solo cuenta si ha llegado la marca de alguno de los otros; si no, es empate
+    const j = (room.data && room.data.j) || {}, ids = people.filter((q) => !q.me).map((q) => { const x = j[q.id.slice(1)] || {}; return String(x.u || x.i || q.id); });
+    const yo = window.ElsPanetsCuenta && window.ElsPanetsCuenta.user(), otros = ids.filter((x) => x !== yo && x !== myKey());
+    room.pay = window.ElsPanetsCuenta && otros.length ? window.ElsPanetsCuenta.duelo(pos !== 0 ? "l" : people.some((q) => !q.me && !q.sin) ? "w" : "e", otros) : 0;
+  }
   else room.pay = soloPay(all);
   EP.raceDone(all, room.table.length);
 }
 // contra robots también hay premio, más pequeño y con un tope al día
 function soloPay(pos) {
-  const day = EP.todayKey();
+  const day = window.ElsPanetsReloj.dia();
   let st = {};
   try { st = JSON.parse(localStorage.getItem("elsPanetsCarreraDia")) || {}; } catch (e) {}
-  const n = st.day === day ? st.n || 0 : 0, pay = n < 10 ? [8, 5, 3][pos] || 1 : 0;
-  if (pay) { EP.addHucha(pay); try { localStorage.setItem("elsPanetsCarreraDia", JSON.stringify({ day, n: n + 1 })); } catch (e) {} }
+  if (!(st.d >= day)) st = { d: day, n: 0 };
+  const n = st.n || 0, pay = n < 10 ? [8, 5, 3][pos] || 1 : 0;
+  if (pay) { EP.addHucha(pay); try { localStorage.setItem("elsPanetsCarreraDia", JSON.stringify({ d: st.d, n: n + 1 })); } catch (e) {} }
   return pay;
 }
 
@@ -378,7 +403,7 @@ bodyEl.addEventListener("click", async (e) => {
   if (!b) return;
   if (b.id === "lvBack") { ov.classList.add("hidden"); return; }
   if (b.id === "lvGo") { EP.sfx("click"); startFriends(); return; }
-  if (b.id === "lvBots") { fb.m.set(at(base() + "/robots"), room.data.robots ? 0 : 1).catch(() => {}); return; }
+  if (b.id === "lvBots") { manda({ robots: room.data.robots ? 0 : 1, por: String(room.slot) }).catch(() => {}); return; }
   if (b.id === "lvLobby") { room.view = "sala"; render(); return; }
   if (b.id === "lvMore") {
     EP.sfx("click"); b.disabled = true;
@@ -440,7 +465,7 @@ document.addEventListener("click", async (e) => {
 async function inviteFriend(u, from) {
   if (room && room.tipo === "abierta") await leave(true);
   if (!room) await createFriends();
-  await withTimeout(fb.m.set(at("invita/" + u + "/" + from), { c: room.code, t: fb.m.serverTimestamp() }));
+  await window.ElsPanetsCuenta.invita(u, room.code);
   toast("Aviso enviado a " + u + ". Si no le llega, que te añada de amigo: tu usuario es " + from + ".");
   show();
 }

@@ -173,6 +173,7 @@
     tab = t;
     for (const b of tabs.querySelectorAll("button")) b.classList.toggle("on", b.dataset.tab === t);
     if (t === "tiempo") loadTime();
+    else if (t === "trampas") loadCheats();
     else loadSettings();
   }
   tabs.addEventListener("click", (e) => { const b = e.target.closest("button[data-tab]"); if (b) setTab(b.dataset.tab); });
@@ -190,17 +191,44 @@
     if (!rows.length) { body.innerHTML = '<div class="aEmpty">Aún no hay datos. Se cuentan desde esta versión.</div>'; return; }
     const now = new Date(), hoy = dayKey(now), week = [];
     for (let i = 0; i < 7; i++) week.push(dayKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() - i)));
-    rows.sort((a, b) => ((b.ultima && b.ultima.toMillis()) || 0) - ((a.ultima && a.ultima.toMillis()) || 0));
+    const mil = (t) => (t && t.toMillis ? t.toMillis() : 0); // una ficha inventada con otra cosa aquí dejaba el panel colgado
+    rows = rows.filter((r) => r && (!r.dias || typeof r.dias === "object")).sort((a, b) => mil(b.ultima) - mil(a.ultima)).slice(0, 200);
     body.innerHTML = rows.map((r) => {
       const d = r.dias || {};
       const w = week.reduce((s, k) => s + (d[k] || 0), 0);
       return `<div class="aRow"><div class="aTop">${EP.flagImg(r.flag)}<span class="aName">${esc(r.name || "Sin nombre")}</span></div>
-        <div class="aSub">Última vez: ${ago(r.ultima)}</div>
+        <div class="aSub">Última vez: ${ago(mil(r.ultima))}</div>
         <div class="aNums"><div><b>${fmt(d[hoy])}</b><span>hoy</span></div><div><b>${fmt(w)}</b><span>7 días</span></div><div><b>${fmt(r.total)}</b><span>total</span></div></div></div>`;
     }).join("") + '<div class="aEmpty">Cuenta el tiempo con el juego abierto y a la vista. Los días se guardan 30 días.</div>';
   }
 
+  // el ranking entero, con lo que no se ve en el juego, para quitar a quien haga trampas (23/12/2026)
+  async function loadCheats() {
+    loading();
+    let rows;
+    try { rows = await lb().adminRanking(); } catch (e) { failed(); return; }
+    if (tab !== "trampas") return;
+    const pinta = () => {
+      if (tab !== "trampas") return;
+      const buenas = EP.limpia(rows), veto = (lb().getConfig() || {}).vetados || [];
+      body.innerHTML = rows.filter((r) => !veto.includes(r.id)).map((r) => {
+        const b = buenas.find((x) => x.id === r.id), como = !b ? "No es verdad: el juego ya la esconde" : b.pend ? "Comprobando…" : r.q ? "Comprobada: repitiendo su vuelo salen los mismos puntos" : "De antes de las comprobaciones";
+        return `<div class="aRow aToggle"><span>${EP.flagImg(r.flag)} <b>${esc(EP.cleanName(r.name))}</b> · ${r.score}<br><small>${como}</small></span><button type="button" data-veta="${esc(r.id)}">Quitar</button></div>`;
+      }).join("") + '<div class="aEmpty">«Quitar» borra esa marca del ranking y no deja que ese móvil vuelva a subir otra. No se puede deshacer desde aquí.</div>';
+    };
+    pinta();
+    EP.mirar(rows.map((r) => r.q), pinta);
+  }
+
   body.addEventListener("click", async (e) => {
+    const v = e.target.closest("button[data-veta]");
+    if (v) {
+      if (!v.dataset.ya) { v.dataset.ya = "1"; v.textContent = "¿Seguro?"; setTimeout(() => { if (v.isConnected && !v.disabled) { delete v.dataset.ya; v.textContent = "Quitar"; } }, 4000); return; }
+      v.disabled = true;
+      try { await lb().adminVeta(v.dataset.veta); } catch (err) { alert("No se pudo quitar. Revisa la conexión."); }
+      loadCheats();
+      return;
+    }
     const t = e.target.closest("button[data-set]");
     if (t) {
       const k = t.dataset.set, cfg = lb().getConfig() || {};
@@ -386,7 +414,8 @@
       return `<div class="dDay ${cls}"><small>Día ${i + 1}</small>${i === 6 ? '<canvas width="80" height="80" data-p="g_corona"></canvas>' : '<img alt="" src="' + icon + '">'}<b>+${n * mult}</b></div>`;
     }).join("");
     paintPrizes($("dailyDays"));
-    dailyMsg.textContent = st.idx === 6 ? "¡Hoy toca la corona de la racha!" : nav && EP.xmasBigDay() ? "¡Hoy es un día especial: tu regalo trae 100 panets más!" : nav ? "Por Navidad, cada día un regalo con el doble de panets." : "Vuelve cada día: el premio crece y el día 7 te llevas la corona.";
+    if (st.sinRed) dailyMsg.textContent = "Llevas 7 días cogiéndolo sin conexión. Conéctate a internet un momento y podrás coger el de hoy.";
+    else dailyMsg.textContent = st.idx === 6 ? "¡Hoy toca la corona de la racha!" : nav && EP.xmasBigDay() ? "¡Hoy es un día especial: tu regalo trae 100 panets más!" : nav ? "Por Navidad, cada día un regalo con el doble de panets." : "Vuelve cada día: el premio crece y el día 7 te llevas la corona.";
     if (nav && !st.claimed && EP.xmasGift && EP.xmasGift()) dailyMsg.textContent = "¡Te regalamos el gorro de Papá Noel, ya lo llevas puesto! " + dailyMsg.textContent;
     dailyBtn.textContent = st.claimed ? "Cerrar" : "¡Cógelo!";
     show($("dailyOverlay"));
@@ -432,9 +461,10 @@
       <p><b>Para el reto del día:</b> ese nombre, tu mejor marca del día, su bandera y el recorrido que hiciste (para que otros vuelen junto a tu fantasma).</p>
       <p><b>Si retas a un amigo:</b> tu nombre, tu puntuación y el recorrido de esa partida, para quien tenga el código.</p>
       <p><b>Si corres en línea:</b> mientras estás en la carrera, tu nombre, tu personaje, su bandera, por dónde vas y tu altura, para quien corra contigo. Se borra al salir (y si no, al día siguiente).</p>
+      <p><b>Para que nadie haga trampas:</b> con cada marca de las clasificaciones, del reto del día y de los retos va el momento de cada toque de esa partida. Los demás móviles la repiten y así saben que es verdad.</p>
       <p><b>Para saber cuánto se juega:</b> ese nombre, tu personaje, su bandera y los minutos que el juego está abierto (el total y los de cada día de los últimos 30 días). Solo lo ve el administrador del juego.</p>
       <p><b>Si creas una cuenta:</b> tu nombre de usuario, tu partida guardada (récord, panets, premios y personajes) y, para el perfil que pueden ver los demás, tu personaje, tu récord, tus carreras ganadas y tus puntos de esta semana y de la anterior. La contraseña no se envía nunca: solo una huella de la que no se puede sacar. No pedimos correo.</p>
-      <p><b>Si añades a un amigo:</b> un aviso con tu usuario, para que te añada. Se borra cuando contesta.</p>
+      <p><b>Si añades a un amigo:</b> un aviso con tu usuario, para que te añada. Se borra cuando contesta. Si le invitas a una carrera, otro con el código, que se borra cuando lo ve.</p>
       <p><b>Una llave secreta al azar,</b> para que nadie pueda cambiar tu récord ni tu nombre. No dice quién eres.</p>
       <p>Se guarda en Firebase, un servicio de Google.</p>
       <h4>Borrarlo</h4>

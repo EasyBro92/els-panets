@@ -9,7 +9,7 @@
   const esc = (t) => String(t == null ? "" : t).replace(/[<>&"']/g, "");
   const ls = {
     get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
-    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
+    set(k, v) { if (EP.parado()) return; try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
   };
 
   // ---------- Estadísticas de siempre ----------
@@ -53,23 +53,32 @@
   ];
   const DAILY_REWARD = [30, 40, 50], WEEK_REWARD = 150;
   const MIS_KEY = "elsPanetsMisiones";
+  const RELOJ = window.ElsPanetsReloj;
   let mis = ls.get(MIS_KEY, null);
+  const diaNum = (k) => { const m = /^S?(\d{4})-(\d{2})-(\d{2})$/.exec(k || ""); return m ? Math.floor(Date.UTC(+m[1], m[2] - 1, +m[3]) / 864e5) : -1; };
+  // 23/12/2026: con la hora de verdad (reloj.js): ir y volver de fecha ya no trae misiones nuevas
   function freshMissions() {
-    const now = new Date(), dk = dayKey(now), wk = weekKey(now);
-    if (!mis) mis = {};
-    if (mis.dia !== dk) {
+    const now = RELOJ.hoy(), dk = dayKey(now), wk = weekKey(now), nd = RELOJ.dia(), ns = RELOJ.semana();
+    let cambia = false;
+    if (!mis || typeof mis !== "object") { mis = {}; cambia = true; }
+    const fd = RELOJ.repasa(mis.fd || RELOJ.deAntes(diaNum(mis.dia)), nd), fs = RELOJ.repasa(mis.fs || (mis.semana ? RELOJ.deAntes(Math.floor((diaNum(mis.semana) + 3) / 7)) : null), ns);
+    if (fd && mis.fd !== fd) { mis.fd = fd; cambia = true; }
+    if (fs && mis.fs !== fs) { mis.fs = fs; cambia = true; }
+    if (!mis.lista || (mis.dia !== dk && RELOJ.puede(fd, nd))) {
+      cambia = true; mis.fd = RELOJ.cobra(fd, nd);
       const h = hash("dia" + dk), ids = [];
       for (let k = 0; ids.length < 3 && k < 40; k++) { const p = DAILY_POOL[(h + k * 7) % DAILY_POOL.length]; if (!ids.includes(p)) ids.push(p); }
       mis.dia = dk;
       if (stats.partidas < 20) mis.lista = [0, 1, 2].map((i) => { const [id, meta] = EASY[(h + i) % EASY.length]; return { id, meta, prog: 0, cobrada: false, premio: DAILY_REWARD[i], vistos: [] }; });
       else mis.lista = ids.map((p, i) => ({ id: p.id, meta: p.metas[(h >> (i * 3)) % p.metas.length], prog: 0, cobrada: false, premio: DAILY_REWARD[i], vistos: [] }));
     }
-    if (mis.semana !== wk) {
+    if (!mis.semanal || (mis.semana !== wk && RELOJ.puede(fs, ns))) {
+      cambia = true; mis.fs = RELOJ.cobra(fs, ns);
       const p = WEEK_POOL[hash("semana" + wk) % WEEK_POOL.length];
       mis.semana = wk;
       mis.semanal = { id: p.id, meta: p.metas[0], prog: 0, cobrada: false, premio: WEEK_REWARD };
     }
-    ls.set(MIS_KEY, mis);
+    if (cambia) ls.set(MIS_KEY, mis);
   }
   freshMissions();
   const defOf = (m, weekly) => (weekly ? WEEK_POOL : DAILY_POOL).find((p) => p.id === m.id);
@@ -119,6 +128,10 @@
     const [m] = it;
     if (!done(m) || m.cobrada) return;
     m.cobrada = true;
+    // g: lo cobrado, por día, para que la cuenta no lo pague dos veces si se cobra en dos móviles
+    const g = mis.g || {}, ks = Object.keys(g).sort();
+    for (const k of ks.slice(0, Math.max(0, ks.length - 60))) delete g[k];
+    g[it[1] ? mis.semana : mis.dia + "|" + i] = m.premio; mis.g = g;
     ls.set(MIS_KEY, mis);
     EP.addHucha(m.premio);
     EP.sfx("record");
@@ -172,6 +185,8 @@
     ["m1", "Mejorando", "Compra una mejora en la tienda", 20, 0, "1", () => Object.values(EP.upgrades()).some((v) => v > 0)],
     ["mMax", "A tope", "Sube un poder al nivel máximo", 100, 2, "★", () => Object.values(EP.upgrades()).some((v) => v >= EP.UPGRADE_COSTS.length)],
   ];
+  // lo que vale cada logro: la cuenta lo usa para no pagarlo dos veces al juntar dos móviles
+  window.ElsPanetsLogros = Object.fromEntries(ACH.map((a) => [a[0], a[3]]));
   const ACH_KEY = "elsPanetsLogros";
   const got = ls.get(ACH_KEY, {});
   // mira qué logros se han conseguido; el premio se suma solo
@@ -222,7 +237,7 @@
   EP.on("mejora", () => { setTimeout(() => checkAch(false), 300); });
   EP.on("foto", (f) => {
     stats.fotos++; saveStats();
-    album.push({ img: f.img, hora: f.hora, lugar: f.lugar, fecha: dayKey(new Date()) });
+    album.push({ img: f.img, hora: f.hora, lugar: f.lugar, fecha: dayKey(RELOJ.hoy()) });
     while (album.length > ALBUM_MAX) album.shift();
     saveAlbum();
   });
@@ -269,7 +284,7 @@
         return `<div class="mRow${ok && !m.cobrada ? " ready" : ""}${weekly ? " weekly" : ""}"><div class="mTxt">${esc(missionText(m, weekly))}
           <div class="mBar"><i style="width:${pct}%"></i></div><small>${m.prog} / ${m.meta}</small></div>${btn}</div>`;
       };
-      const ms = 864e5 - (Date.now() - new Date().setHours(0, 0, 0, 0));
+      const t = RELOJ.hoy(), ms = 864e5 - (t.getTime() - new Date(t).setHours(0, 0, 0, 0));
       body.innerHTML = `<div class="mHead">Hoy <small>· cambian en ${Math.floor(ms / 3600000)} h ${Math.floor((ms % 3600000) / 60000)} min</small></div>` +
         list.slice(0, 3).map(row).join("") +
         `<div class="mHead">Esta semana</div>` + row(list[3], 3);

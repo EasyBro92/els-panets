@@ -50,15 +50,18 @@
   // ---------- Guardado (con red de seguridad) ----------
   const store = {
     get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : v; } catch (e) { return d; } },
-    set(k, v) { if (sim) return; try { localStorage.setItem(k, String(v)); } catch (e) {} },
-    del(k) { try { localStorage.removeItem(k); } catch (e) {} },
+    set(k, v) { if (sim || quieto) return; try { localStorage.setItem(k, String(v)); } catch (e) {} },
+    del(k) { if (quieto) return; try { localStorage.removeItem(k); } catch (e) {} },
   };
+  let quieto = false; // ya no se guarda nada: manda otra pestaña, o la cuenta va a recargar el juego
+  const RELOJ = window.ElsPanetsReloj;
   let sim = false; // medición de la dificultad: sin sonido ni guardado
+  let rep = null;  // el vuelo que se está repitiendo para comprobarlo (ver «La prueba de cada vuelo»)
   // Avisos de lo que pasa en la partida (17/11/2026): los escucha progreso.js
   // (misiones, logros, estadísticas y álbum). En la medición no se avisa de nada.
   const listeners = {};
   function emit(ev, data) {
-    if (sim) return;
+    if (sim || quieto) return;
     const l = listeners[ev];
     if (l) for (const f of l) { try { f(data); } catch (e) {} }
   }
@@ -568,7 +571,8 @@
   const readJSON = (k) => { try { const v = JSON.parse(store.get(k, "{}")); return v && typeof v === "object" && !Array.isArray(v) ? v : {}; } catch (e) { return {}; } };
   let hucha = Number(store.get(HUCHA_KEY, 0)) || 0;
   let owned = readJSON(OWN_KEY), wear = readJSON(WEAR_KEY);
-  function addHucha(n) { hucha = Math.max(0, hucha + Math.round(n)); store.set(HUCHA_KEY, hucha); }
+  // puede quedar en negativo si se gastó lo mismo en dos móviles sin conexión: se va pagando con lo que ganes
+  function addHucha(n) { hucha += Math.round(n); store.set(HUCHA_KEY, hucha); }
   const saveOwned = () => store.set(OWN_KEY, JSON.stringify(owned));
   // los famosos que ya tienes; hoy se consiguen con panets y más adelante podrán ser de pago
   const FAM_KEY = "elsPanetsFamosos";
@@ -633,23 +637,32 @@
     return { id: p.id };
   }
   const dayStr = (d) => d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate();
+  const dayNum = (t) => { const m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(t || ""); return m ? Math.floor(Date.UTC(Number(m[1]), m[2] - 1, Number(m[3])) / 864e5) : -1; };
+  // 23/12/2026: los días van con la hora de verdad (reloj.js); cambiar la fecha del móvil ya no da otro regalo
   function dailyState() {
-    const s = readJSON(DAILY_KEY), today = dayStr(new Date()), ago = (n) => { const d = new Date(); return dayStr(new Date(d.getFullYear(), d.getMonth(), d.getDate() - n)); }, yest = ago(1), before = ago(2);
-    if (s.last === today) return { claimed: true, streak: s.streak || 1, idx: ((s.streak || 1) - 1) % 7 };
+    const hoy = RELOJ.dia();
+    let s = readJSON(DAILY_KEY), f = s.f || RELOJ.deAntes(dayNum(s.last));
+    const g = RELOJ.repasa(f, hoy);
+    if (g !== f) { f = g; s = Object.assign({}, s, { f, prot: Math.min(s.prot || 0, RELOJ.ahora()) }); store.set(DAILY_KEY, JSON.stringify(s)); }
+    if (!RELOJ.puede(f, hoy)) return { claimed: true, streak: s.streak || 1, idx: ((s.streak || 1) - 1) % 7, sinRed: RELOJ.sinRed(f, hoy), f };
+    const van = f ? hoy - f.u : 0;
     // 21/11/2026: protector de racha gratis, una vez cada 7 días, si solo se ha saltado un día
-    const saved = s.last === before && (s.streak || 0) > 1 && (!s.prot || Date.now() - s.prot >= 7 * 864e5);
-    const streak = s.last === yest || saved ? (s.streak || 0) + 1 : 1;
-    return { claimed: false, streak, idx: (streak - 1) % 7, saved, lost: !saved && s.last && s.last !== yest && (s.streak || 0) > 1 ? s.streak : 0 };
+    const saved = van === 2 && (s.streak || 0) > 1 && (!s.prot || RELOJ.ahora() - s.prot >= 7 * 864e5);
+    const streak = f && (van <= 1 || saved) ? (s.streak || 0) + 1 : 1;
+    return { claimed: false, streak, idx: (streak - 1) % 7, saved, lost: f && streak === 1 && (s.streak || 0) > 1 ? s.streak : 0, f };
   }
   function claimDaily() {
     const st = dailyState();
     if (st.claimed) return null;
-    let n = DAILY[st.idx] * (xmas ? 2 : 1), item = null; // por Navidad, el doble
+    const nav = xmasNow();
+    let n = DAILY[st.idx] * (nav ? 2 : 1), item = null; // por Navidad, el doble
     if (st.idx === 6) { if (!owned.g_corona) { owned.g_corona = 1; saveOwned(); setWear("gorro", "g_corona"); item = "g_corona"; } else n += 30; }
     if (xmasBigDay()) n += 100; // Navidad y Reyes: regalo gordo
     addHucha(n);
-    const old = readJSON(DAILY_KEY);
-    store.set(DAILY_KEY, JSON.stringify({ last: dayStr(new Date()), streak: st.streak, prot: st.saved ? Date.now() : old.prot || 0 }));
+    // g: lo cobrado cada día, para que la cuenta no lo pague dos veces si se coge en dos móviles
+    const old = readJSON(DAILY_KEY), hoy = RELOJ.dia(), g = { [hoy]: n };
+    for (const k of Object.keys(old.g || {})) if (hoy - k < 40) g[k] = old.g[k];
+    store.set(DAILY_KEY, JSON.stringify({ last: dayStr(RELOJ.hoy()), streak: st.streak, prot: st.saved ? RELOJ.ahora() : old.prot || 0, f: RELOJ.cobra(st.f, RELOJ.dia()), g }));
     if (wear.navAviso) { delete wear.navAviso; store.set(WEAR_KEY, JSON.stringify(wear)); }
     emit("diario", st.streak);
     return { n, item, streak: st.streak, idx: st.idx };
@@ -671,12 +684,12 @@
   const XMAS_Q = QS.get("navidad");
   function xmasNow() {
     if (XMAS_Q != null) return XMAS_Q !== "0";
-    const d = new Date(), m = d.getMonth();
+    const d = RELOJ.hoy(), m = d.getMonth();
     return m === 11 || (m === 0 && d.getDate() <= 6);
   }
   const xmas = xmasNow();
-  const xmasBigDay = () => { if (!xmas) return false; const d = new Date(); return (d.getMonth() === 11 && d.getDate() === 25) || (d.getMonth() === 0 && d.getDate() === 6); };
-  const xmasSeason = () => { const d = new Date(); return String(d.getMonth() === 11 ? d.getFullYear() : d.getFullYear() - 1); };
+  const xmasBigDay = () => { if (!xmas) return false; const d = RELOJ.hoy(); return (d.getMonth() === 11 && d.getDate() === 25) || (d.getMonth() === 0 && d.getDate() === 6); };
+  const xmasSeason = () => { const d = RELOJ.hoy(); return String(d.getMonth() === 11 ? d.getFullYear() : d.getFullYear() - 1); };
   // el gorro de Papá Noel se regala (te lo quedas) y se pone solo una vez por temporada;
   // se puede cambiar cuando quieras. Pasado Reyes vuelve el gorro que llevabas.
   (function xmasHat() {
@@ -701,6 +714,7 @@
   const passCount = () => (MUNDO ? MUNDO.ROUTE.filter((r) => pass.s[r.id]).length : 0);
   let runStamps = []; // sellos de esta partida, para el final
   function arrive(i) {
+    if (sim) return;
     if (!MUNDO || !MUNDO.ROUTE[i]) return;
     const id = MUNDO.ROUTE[i].id;
     if (pass.s[id]) return;
@@ -724,7 +738,7 @@
   let charIndex = Math.max(0, CHARACTERS.findIndex((c) => c.id === store.get(CHAR_KEY, "gris")));
   let viewIndex = charIndex; // el que se está mirando en el inicio
   const charUnlocked = (i) => (CHARACTERS[i].premium ? !!famOwned[CHARACTERS[i].id] : CHARACTERS[i].custom ? customState() === "aprobado" : best >= CHARACTERS[i].unlock || friendFree(CHARACTERS[i].id));
-  const selectedChar = () => (charUnlocked(charIndex) ? CHARACTERS[charIndex] : CHARACTERS[0]);
+  const selectedChar = () => rep ? rep.def : (charUnlocked(charIndex) ? CHARACTERS[charIndex] : CHARACTERS[0]);
   // tu personaje solo sale en la fila cuando ya lo has creado; para crearlo está el botón del gris
   const customShown = () => customState() === "aprobado";
   const shownCount = () => CHARACTERS.length - (customShown() ? 0 : 1);
@@ -897,6 +911,153 @@
   const photoCv = document.createElement("canvas");
   photoCv.width = photoCv.height = 300;
 
+  // ---------- La prueba de cada vuelo (23/12/2026) ----------
+  // El motor da siempre el mismo resultado con la misma semilla y los mismos toques. Por eso cada vuelo
+  // guarda sus toques (en qué paso se dio cada uno) y cualquier otro móvil puede repetirlo sin pintarlo y
+  // ver si de verdad salen esos puntos. Un número escrito a mano, un juego trucado o un personaje que
+  // atraviesa columnas no pasan la prueba.
+  // REGLAS: hay que subirlo cada vez que cambie algo que afecte al vuelo (velocidad, huecos, poderes,
+  // comida, choques…); las pruebas con otras reglas ya no se pueden repetir.
+  const REGLAS = 1, CINTA_MAX = 120 * 60 * 60; // como mucho, una hora de vuelo
+  let cinta = null, ultimaCinta = null; // la del vuelo de ahora y la del último que ha acabado
+  function empiezaCinta(xy, salida) {
+    if (sim || level || raceOn() || START_SCORE || START_EATEN) return;
+    const c = selectedChar();
+    cinta = { n: 0, last: 0, ev: [], cab: { v: REGLAS, s: runSeed, m: runMode || "", w: boleto ? boleto.w : 0, r: boleto ? boleto.r : 0, o: boleto ? boleto.o : "", c: c.id, k: c.custom ? [c.kind || "", c.species || ""] : 0, u: UPGRADABLE.map((k) => upgrades[k] || 0).join(""), p: salida, g: groundTop(), a: rival && rival.alto && runMode === "reto" ? rival.alto : 0, x: xy[0], y: xy[1] } };
+  }
+  // un toque es un número (los pasos desde el anterior, en base 36); lo demás lleva su letra delante:
+  // R se reanuda tras la pausa, S se paga por seguir y G cambia el alto de la pantalla
+  function apuntaToque(t) {
+    if (!cinta || rep) return;
+    cinta.ev.push((t[0] || "") + (cinta.n - cinta.last).toString(36) + (t.length > 1 ? ":" + t.slice(1) : ""));
+    cinta.last = cinta.n;
+  }
+  function cierraCinta() {
+    ultimaCinta = cinta && cinta.n < CINTA_MAX ? Object.assign({}, cinta.cab, { n: cinta.n, t: cinta.ev.join(" ") }) : null;
+    cinta = null;
+    return ultimaCinta;
+  }
+  // repite un vuelo sin pintarlo y devuelve lo que sale; null si la prueba no es buena
+  function repite(q) {
+    if (state !== STATE.START || sim) return undefined; // solo desde el inicio: usa el mismo motor que la partida
+    if (!q || typeof q !== "object" || q.v !== REGLAS || typeof q.t !== "string" || q.t.length > 200000) return null;
+    const num = (v, a, b) => typeof v === "number" && isFinite(v) && v >= a && v <= b;
+    if (!num(q.s, 0, 4294967295) || !num(q.n, 1, CINTA_MAX) || !num(q.g, 640 - GROUND_H, 1000 - GROUND_H) || !num(q.x, 107, LW / 2 + 1) || !num(q.y, (q.g + GROUND_H) * 0.42 - 9, (q.g + GROUND_H) * 0.42 + 9) || !["", "diario", "reto"].includes(q.m) || !/^[0-5]{6}$/.test(q.u)) return null;
+    if (q.p && !START_COSTS[q.p]) return null;
+    if (q.m === "" && (!Number.isInteger(q.w) || !Number.isInteger(q.r) || q.r < 0 || q.r > 65535 || typeof q.o !== "string" || q.o.length > 12 || semillaDe(q.w, q.r, q.o) !== q.s)) return null;
+    if (q.a && !(q.m === "reto" && num(q.a, 640 - GROUND_H, 1000 - GROUND_H))) return null;
+    let def = CHARACTERS.find((c) => c.id === q.c);
+    if (!def) return null;
+    if (def.custom) { if (!Array.isArray(q.k)) return null; def = { id: def.id, custom: true, kind: String(q.k[0]), species: String(q.k[1]), outfits: [] }; }
+    const ev = [];
+    let at = 0;
+    for (const w of q.t ? q.t.split(" ") : []) {
+      const m = /^([RSG]?)([0-9a-z]{1,6})(?::(\d{3,4}))?$/.exec(w);
+      if (!m) return null;
+      at += parseInt(m[2], 36); ev.push([at, m[1], Number(m[3]) || 0]);
+    }
+    const kLH = LH, kGT = bandGT, kBand = band, kMode = runMode, kRival = rival, kPl = Object.assign({}, player), kSky = skyHour, kScroll = scroll, kSecs = playSecs;
+    let out = null;
+    sim = true; simDead = false;
+    rep = { def, mej: Object.fromEntries(UPGRADABLE.map((k, i) => [k, Number(q.u[i])])) };
+    try {
+      LH = q.g + GROUND_H; runMode = q.m || null; rival = q.a ? { alto: q.a } : null; nextSeed = q.s;
+      resetRun(); state = STATE.PLAY;
+      player.x = q.x; player.y = q.y; player.rot = 0;
+      spawnColumn(LW + 60); distToSpawn = -40; player.vy = FLAP_V;
+      if (q.p) collectPower(q.p, player.x + 30, player.y);
+      if (abil() === "gris") lives = Math.max(lives, 1);
+      let i = 0, n = 0, bien = true, pausas = 0, cambios = 0;
+      while (n < q.n && bien) {
+        while (i < ev.length && ev[i][0] === n) {
+          const [, k, v] = ev[i++];
+          if (k === "S") { bien = false; break; } // solo se puede seguir justo después de chocar
+          if (k === "R") { player.vy = Math.min(player.vy, 0); if (++pausas > 3) { bien = false; break; } }
+          else if (k === "G") { if (v < 640 - GROUND_H || v > 1000 - GROUND_H || ++cambios > 30) { bien = false; break; } LH = v + GROUND_H; refit(); state = STATE.PLAY; }
+          else player.vy = FLAP_V;
+        }
+        if (!bien) break;
+        stepPlay(STEP); n++;
+        particles.length = 0; floaters.length = 0; trail.length = 0; ghostRec.length = 0;
+        if (simDead) {
+          // ha chocado: o acaba aquí, o paga por seguir
+          if (i < ev.length && ev[i][0] === n && ev[i][1] === "S" && !continued && runMode === null && eaten >= SEGUIR_COST) { i++; simDead = false; acceptSeguir(); state = STATE.PLAY; }
+          else break;
+        }
+      }
+      if (bien && n === q.n && i === ev.length) out = { puntos: score, comidas: eaten, segundos: Math.round(n * STEP), pausas, choque: simDead, semilla: q.s, modo: q.m };
+    } catch (e) { out = null; }
+    finally {
+      sim = false; rep = null; simDead = false;
+      LH = kLH; runMode = kMode; rival = kRival; nextSeed = null;
+      try { resetRun(); } catch (e) {}
+      state = STATE.START; bandGT = kGT; band = kBand; skyHour = kSky; scroll = kScroll; playSecs = kSecs;
+      Object.assign(player, kPl);
+    }
+    return out;
+  }
+
+  // ---------- ¿Es verdad? Comprobar los récords de los demás (23/12/2026) ----------
+  // Al subir las REGLAS, apuntar aquí hasta cuándo se dan por buenas las pruebas de las anteriores: { 1: Date.UTC(…) }
+  const REGLAS_HASTA = {}, TOPE = 5000;
+  // lo de antes de que existieran las pruebas se queda como está; lo posterior, sin prueba, no sale
+  const CORTE = Date.UTC(2026, 11, 23, 23, 0);
+  const VISTAS_KEY = "elsPanetsVistas", PROOF_KEY = "elsPanetsPrueba";
+  const vistas = readJSON(VISTAS_KEY);
+  function huella(t) { let a = 2166136261, b = 5381; for (let i = 0; i < t.length; i++) { const c = t.charCodeAt(i); a = Math.imul(a ^ c, 16777619); b = (Math.imul(b, 33) + c) | 0; } return (a >>> 0).toString(36) + (b >>> 0).toString(36); }
+  // lo que sale al repetir una prueba: { p: puntos, w, o, m, s }; null si no vale; undefined si ahora no se puede mirar
+  // «ya»: repetirla ahora mismo si hace falta (tarda); si no, se mira solo lo ya comprobado
+  function comprueba(q, ya) {
+    if (typeof q !== "string" || !q || q.length > 60000) return null;
+    let c = null;
+    try { c = JSON.parse(q); } catch (e) {}
+    if (!c || typeof c !== "object") return null;
+    const d = { v: Number(c.v) || 0, w: c.w, o: c.o || "", m: c.m, s: c.s, p: 0 };
+    if (d.v !== REGLAS) return d; // de otra versión: quien pregunta decide
+    const h = huella(q);
+    if (!(h in vistas)) {
+      const x = ya ? repite(c) : undefined;
+      if (x === undefined) return undefined;
+      vistas[h] = x ? x.puntos : -1;
+      const ks = Object.keys(vistas);
+      for (let i = 0; i < ks.length - 500; i++) delete vistas[ks[i]];
+      store.set(VISTAS_KEY, JSON.stringify(vistas));
+    }
+    d.p = vistas[h];
+    return d.p < 0 ? null : d;
+  }
+  // ¿esta prueba da estos puntos? true, false o undefined (aún no se ha podido mirar)
+  // t: cuándo se guardó. o: { semilla } si tiene que ser la del reto del día; { w, u } si es de la semana de alguien;
+  // { ya } para no esperar turno
+  function vale(q, puntos, t, o) {
+    const c = comprueba(q, o && o.ya);
+    if (c === undefined) return undefined;
+    if (!c) return false;
+    if (o && o.semilla != null && (c.m !== "diario" || c.s !== o.semilla)) return false;
+    if (o && o.w != null && (c.m !== "" || c.w !== o.w || c.o !== o.u)) return false;
+    if (c.v !== REGLAS) return c.v > REGLAS || (t || 0) < (REGLAS_HASTA[c.v] || 0);
+    return Math.min(c.p, TOPE) === puntos;
+  }
+  // quita de una lista lo que no es verdad: sin prueba, con una que no sale, o copiada de otro (se queda el primero)
+  function limpia(rows, o) {
+    const veto = adminConfig().vetados || [], visto = {}, out = [];
+    for (const r of (rows || []).slice().sort((a, b) => (a.t || 0) - (b.t || 0))) {
+      if (veto.includes(r.id)) continue;
+      const k = r.q ? huella(r.q) : "", ok = !r.q ? (r.t || 0) < CORTE : visto[k] ? false : vale(r.q, r.score, r.t, o);
+      if (ok === false) continue;
+      if (k) visto[k] = 1;
+      out.push(ok ? r : Object.assign({}, r, { pend: true }));
+    }
+    return out.sort((a, b) => b.score - a.score);
+  }
+  // las comprobaciones van de una en una y solo en el inicio, que es cuando el motor está libre
+  const cola = [], enCola = new Set();
+  function mirar(qs, luego) {
+    for (const q of qs) if (typeof q === "string" && !enCola.has(q)) { enCola.add(q); cola.push(() => { enCola.delete(q); comprueba(q, true); }); }
+    if (luego) cola.push(luego);
+  }
+  setInterval(() => { if (cola.length && state === STATE.START && !document.hidden && !quieto) { try { cola.shift()(); } catch (e) {} } }, 90);
+
   // ---------- Poderes (01/11/2026) ----------
   // Salen de vez en cuando en el hueco de una columna, en lugar de la comida.
   const POWERS = {
@@ -930,7 +1091,7 @@
   };
   const abil = () => selectedChar().id;
   const ABIL_TIME = { nuria: ["iman", 1], polo: ["doble", 2], maykel: ["mini", 2], pamela: ["paraguas", 2], deportista: ["lenta", 2] };
-  const powerTime = (k) => { const a = ABIL_TIME[abil()]; return POWERS[k].time + (upgrades[k] || 0) + (a && a[0] === k ? a[1] : 0); };
+  const powerTime = (k) => { const a = ABIL_TIME[abil()]; return POWERS[k].time + ((rep ? rep.mej : upgrades)[k] || 0) + (a && a[0] === k ? a[1] : 0); };
   function buyUpgrade(k) {
     const lv = upgrades[k] || 0;
     if (!UPGRADABLE.includes(k) || lv >= UPGRADE_COSTS.length || hucha < UPGRADE_COSTS[lv]) return false;
@@ -1025,7 +1186,7 @@
   const TURBO_FOOD = 0.8, TURBO_BITE = 0.3, TURBO_GOLD = 2.5, TURBO_MAX = 4, RACE_STUN = 1.3;
   let race = null;
   const raceOn = () => runMode === "carrera" && !!race;
-  const raceTime = () => (race.sim != null ? race.sim : (Date.now() - race.at) / 1000);
+  const raceTime = () => (race.sim != null ? race.sim : Math.max(Date.now() - race.at, performance.now() - race.p0) / 1000); // atrasar el reloj del móvil no da más tiempo
   const raceOff = () => Math.max(0, (groundTop() - RACE_H) * 0.5);
   const raceBase = (n) => 166 + 28 * clamp(n / 60, 0, 1);  // velocidad sin turbo, según la columna
   const raceGap = (n) => 184 - 16 * clamp(n / 60, 0, 1);
@@ -1053,7 +1214,7 @@
     if (state !== STATE.START && state !== STATE.OVER && state !== STATE.READY) return false;
     level = null; levelResult = null; rival = null;
     runMode = "carrera"; nextSeed = seed >>> 0;
-    race = { seed: seed >>> 0, at, d: 0, k: 0, turbo: 0, stun: 0, col: 0, crashes: 0, leg: 0, start: Math.floor(seed % 997), pos: 1, shownPos: 0, posT: 0, over: false, sim: null, list: [], ahead: null, told: 0 };
+    race = { seed: seed >>> 0, at, d: 0, k: 0, turbo: 0, stun: 0, col: 0, crashes: 0, p0: performance.now() + at - Date.now(), leg: 0, start: Math.floor(seed % 997), pos: 1, shownPos: 0, posT: 0, over: false, sim: null, list: [], ahead: null, told: 0 };
     race.rivals = racers.map((r) => Object.assign({ buf: [], D: r.bot ? botTrack(seed, r.bot) : null, d: 0, x: 0, y: null, seen: false, gone: false, fin: null }, r, { look: raceLook(r), spr: [] }));
     const mejor = raceBest();
     race.rec = [0]; race.prevBest = mejor ? mejor.d : 0; race.newBest = false;
@@ -1255,7 +1416,7 @@
   function raceMe() { const l = worn(selectedChar()); if (!raceMeSpr || raceMeSpr.look !== l) raceMeSpr = { look: l, spr: [] }; return raceMeSpr; }
   // la parrilla, con la cuenta atrás
   function drawRaceReady() {
-    const left = (race.at - Date.now()) / 1000, y = Math.max(LH * 0.2, 118);
+    const left = -raceTime(), y = Math.max(LH * 0.2, 118);
     text("¡CARRERA!", LW / 2, y, 46, "#ffd23f", "#5a2a06", 10);
     text("Gana quien llegue más lejos en " + mmss(RACE_SECS), LW / 2, y + 40, 18, "#fff", "#3b2414", 5);
     if (left > 0 && left < 9) {
@@ -1274,7 +1435,7 @@
   }
   function beginRace() {
     setState(STATE.PLAY);
-    if (race.sim == null) race.at = Math.min(race.at, Date.now());
+    if (race.sim == null) { race.at = Math.min(race.at, Date.now()); race.p0 = Math.min(race.p0, performance.now()); }
     spawnRaceCol(LW + 60);
     player.vy = FLAP_V; snd.tick(0); snd.flap();
     if (isCat(selectedChar())) snd.miau();
@@ -1328,7 +1489,7 @@
     ctx.restore();
   }
 
-  function setState(s) { state = s; stateT = 0; countTick = -1; document.body.classList.toggle("enJuego", s !== STATE.START); syncGuard(); }
+  function setState(s) { if (sim) { state = s; stateT = 0; return; } state = s; stateT = 0; countTick = -1; document.body.classList.toggle("enJuego", s !== STATE.START); syncGuard(); }
 
   // ---------- Dificultad (16/11/2026) ----------
   // Sube poco a poco hasta los 400 puntos (antes se paraba en 100). Al llegar a cada
@@ -1446,14 +1607,14 @@
   // runMode: null (partida normal), "diario" (todos el mismo recorrido hoy), "reto" (el
   // recorrido de un amigo contra su fantasma) o "turnos" (varios en el mismo móvil).
   let runMode = null, rival = null; // rival: { name, score, y: [alturas] }
-  const todayKey = () => { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
+  const todayKey = () => { const d = RELOJ.hoy(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
   const dailySeed = (day) => { let h = 2166136261; for (const ch of "diario" + (day || todayKey())) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; };
   function startMode(mode, seed, rv) {
     if (state !== STATE.START && state !== STATE.OVER) return false;
     level = null; levelResult = null;
     runMode = mode; rival = rv || null; nextSeed = seed;
     // el alto del móvil del amigo, que viene delante de su fantasma (los retos de antes no lo traen)
-    if (rival && rival.y && rival.y[0] <= -500) rival = Object.assign({}, rival, { alto: -rival.y[0], y: rival.y.slice(1) });
+    if (rival && rival.y && rival.y[0] <= -500) rival = Object.assign({}, rival, { alto: clamp(-rival.y[0], 640 - GROUND_H, 1000 - GROUND_H), y: rival.y.slice(1) });
     goReady();
     return true;
   }
@@ -1466,12 +1627,19 @@
     let a = seed >>> 0;
     return () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
   }
+  // 23/12/2026: el número de una partida normal sale de la semana, de quién vuela y de un azar corto. Así un
+  // vuelo guardado no se puede presentar otra semana ni en nombre de otro.
+  const dueno = () => { try { return String(JSON.parse(store.get("elsPanetsCuenta", "null")).u || ""); } catch (e) { return ""; } };
+  function semillaDe(w, r, o) { let h = 2166136261; for (const ch of w + "|" + r + "|" + o) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } return Math.floor(seededRng(h >>> 0)() * 4294967296); }
+  let boleto = null, giros = 0, frenos = 0;
   let runSeed = 0, nextSeed = null, gapRng = Math.random, itemRng = Math.random;
 
   function resetRun() {
-    runSeed = nextSeed != null ? nextSeed >>> 0 : Math.floor(Math.random() * 2147483647); nextSeed = null;
+    if (nextSeed != null) { runSeed = nextSeed >>> 0; boleto = null; nextSeed = null; }
+    else { boleto = { w: RELOJ.semana(), r: Math.floor(Math.random() * 65536), o: dueno() }; runSeed = semillaDe(boleto.w, boleto.r, boleto.o); }
+    giros = 0; frenos = 0;
     gapRng = seededRng(runSeed); itemRng = seededRng(runSeed ^ 0x5bd1e995);
-    cols.length = 0; particles.length = 0; floaters.length = 0; bites.length = 0; trail.length = 0; trailAcc = 0; overMsgs = [];
+    cols.length = 0; particles.length = 0; floaters.length = 0; bites.length = 0; trail.length = 0; trailAcc = 0; overMsgs = []; cinta = null;
     nextGapY = null; sinceLastRow = 0;
     score = START_SCORE; eaten = START_EATEN;
     if (level) { level.passed = 0; level.spawned = 0; level.rows = 0; level.gold = false; level.puesta = false; }
@@ -1480,7 +1648,7 @@
     powerT = {}; shield = false; shieldSafe = 0; sinceLastPower = 0; miniK = 1;
     lives = 0; combo = 0; runMaxCombo = 0; runPowers = 0; runPlaces = 0;
     placeFrom = placeTo = level ? level.place : startPlace(); legScore = START_SCORE - (START_SCORE % PLACE_EVERY); legCols = 0; placeT = 1; placeBanner = 0; stampBanner = false;
-    if (worldOn()) MUNDO.reset(placeTo);
+    if (worldOn() && !sim) MUNDO.reset(placeTo);
     runCols = 0; pagado = 0; bandGT = groundTop(); band = makeBand();
     distToSpawn = 0; lastGapY = band.h / 2 - gap / 2;
     newBest = false; medalPlayed = false;
@@ -1510,7 +1678,7 @@
   function leaveRun() {
     if (level) { finishLevel(false); level = null; levelResult = null; goHome(); return; }
     settleRun();
-    if (newBest) { const name = store.get(NAME_KEY, null); if (name) publishRecord(name); }
+    if (newBest || newProof) { const name = store.get(NAME_KEY, null); if (name) publishRecord(name); }
     goHome();
   }
   function pauseGame() {
@@ -1520,6 +1688,8 @@
 
   function beginPlay() {
     setState(STATE.PLAY);
+    player.x = Math.round(player.x * 100) / 100; player.y = Math.round(player.y * 100) / 100; // sin decimales de sobra: así la prueba sale igual
+    const inicio = [player.x, player.y];
     spawnColumn(LW + 60); distToSpawn = -40; // la segunda, a la misma distancia que las demás
     flap();
     if (isCat(selectedChar())) { snd.miau(); floaters.push({ x: player.x + 34, y: player.y - 34, txt: "¡Miau!", t: 0, size: 20, color: "#ffffff" }); }
@@ -1528,12 +1698,14 @@
     if (sp && POWERS[sp] && !(level && level.special === "sinPoderes")) { store.del(START_KEY); collectPower(sp, player.x + 30, player.y); }
     // el gris: suerte de principiante
     if (abil() === "gris") lives = Math.max(lives, 1);
+    empiezaCinta(inicio, sp && POWERS[sp] && !(level && level.special === "sinPoderes") ? sp : "");
     emit("partida", { char: selectedChar().id });
   }
 
   function flap() {
     if (raceOn() && race.stun > 0) return;
     player.vy = FLAP_V;
+    apuntaToque("");
     snd.flap();
     // soplo de aire suave debajo (05/11/2026)
     if (!lowQ && !sim) for (let i = 0; i < 4; i++) particles.push({ x: player.x - 6 + Math.random() * 10, y: player.y + 18, vx: -60 - Math.random() * 50, vy: 40 + Math.random() * 50,
@@ -1553,6 +1725,7 @@
   // si la pantalla cambia en plena partida (girar el móvil, partir la pantalla), todo se recoloca y se para
   function refit() {
     const was = band, from = bandGT, gt = groundTop();
+    if (from && from !== gt) apuntaToque("G" + gt);
     bandGT = gt; band = makeBand();
     if (!from || from === gt || !cols) return;
     const same = band.h === was.h && !raceOn(), k = gt / from;
@@ -1562,7 +1735,10 @@
     player.y = Math.min(to(player.y), gt - 30);
     if (raceOn()) lastGapY = to(lastGapY);
     else if (!same) { lastGapY *= k; if (nextGapY != null) nextGapY *= k; }
-    if (Math.abs(gt - from) > 40 && !raceOn() && (state === STATE.PLAY || state === STATE.COUNT)) { shieldSafe = Math.max(shieldSafe, 1.2); pauseGame(); }
+    if (Math.abs(gt - from) > 40 && !raceOn() && (state === STATE.PLAY || state === STATE.COUNT)) {
+      if (giros < 2) { giros++; shieldSafe = Math.max(shieldSafe, 1.2); } // solo las dos primeras veces: repitiéndolo no se chocaba nunca
+      pauseGame();
+    }
   }
 
   // altura de un hueco: al azar, pero sin alejarse del anterior más de lo que da tiempo a volar
@@ -1714,7 +1890,7 @@
       legScore = score; legCols = 0;
       placeFrom = placeT < 1 ? placeFrom : placeTo;
       placeTo = pi; placeT = 0; placeBanner = 3.2; stampBanner = false;
-      if (worldOn()) MUNDO.cross(pi, scroll);
+      if (worldOn() && !sim) MUNDO.cross(pi, scroll);
       snd.place();
       runPlaces++;
       emit("lugar", { i: pi, score, n: runPlaces, poderes: runPowers });
@@ -1725,9 +1901,13 @@
   }
 
   // cierra la cuenta de la partida: lo comido va a la hucha y, si es récord, se guarda
+  const TRUCADA = START_SCORE > 0 || START_EATEN > 0; // partida de prueba que no empieza de cero: no cuenta para nada
+  let newProof = false, runQ = "";
   function settleRun() {
     freeStart++;
     prevBest = best;
+    runQ = cierraCinta() ? JSON.stringify(ultimaCinta) : "";
+    newProof = false;
     runFly = 0;
     if (runMode === "turnos") {
       runEarned = Math.max(0, eaten - START_EATEN);
@@ -1742,7 +1922,9 @@
     saveKm();
     emit("fin", { score, comidas: runEarned + pagado, poderes: runPowers, lugares: runPlaces, racha: runMaxCombo,
       segundos: Math.round(runT), char: selectedChar().id, record: score > best, prev: best });
-    if (score > best) {
+    // la mejor marca que se puede demostrar, con sus toques: es la que va al ranking
+    if (runQ && runMode !== "turnos" && score > (readJSON(PROOF_KEY).p || 0)) { store.set(PROOF_KEY, JSON.stringify({ p: score, q: runQ, f: eaten })); newProof = true; }
+    if (score > best && !TRUCADA) {
       best = score;
       newBest = true;
       store.set(BEST_KEY, best);
@@ -1755,7 +1937,7 @@
   const CRASH_COLORS = ["#ffffff", "#ffd166", "#ef476f"];
   function crash() {
     if (state !== STATE.PLAY) return;
-    if (sim) { if (raceOn()) raceCrash(); simDead = true; return; }
+    if (sim && !rep) { if (raceOn()) raceCrash(); simDead = true; return; }
     if (LOCAL && window.elsPanetsPrueba && window.elsPanetsPrueba.inmortal) return;
     if (raceOn()) { raceCrash(); return; }
     // vida extra: se salva, sube un poco y atraviesa las columnas un momento
@@ -1768,6 +1950,7 @@
       vibrate(30); snd.shieldPop();
       return;
     }
+    if (rep) { simDead = true; return; }
     snd.hit();
     if (isCat(selectedChar())) snd.bufido();
     vibrate([40, 30, 60]);
@@ -1781,6 +1964,7 @@
   const canContinue = () => !continued && !level && runMode === null && !sim && eaten - START_EATEN >= SEGUIR_COST;
   // sí: se paga, vuelve al hueco de la columna que tiene delante y no choca durante un rato
   function acceptSeguir() {
+    apuntaToque("S");
     continued = true;
     eaten -= SEGUIR_COST; pagado = SEGUIR_COST;
     const c = cols.find((q) => q.x + COL_W + CAP_OUT > player.x - 20);
@@ -1799,7 +1983,7 @@
   function finishCrash() {
     if (level) { finishLevel(false); overMsgs = []; setState(STATE.DYING); return; }
     settleRun();
-    const sem = window.ElsPanetsSemana ? window.ElsPanetsSemana.apunta(score, runMode) : null; // clasificación semanal
+    const sem = window.ElsPanetsSemana && !TRUCADA ? window.ElsPanetsSemana.apunta(score, runMode, runQ) : null; // clasificación semanal
     overMsgs = runMode === "turnos" ? [] : buildOverMessages(sem);
     // reto de un amigo: ¿le has ganado?
     if (runMode === "reto" && rival) overMsgs.unshift(score > rival.score ? { txt: "¡Le has ganado a " + rival.name + "! (" + rival.score + ")", color: "#7dff9a" }
@@ -1807,7 +1991,7 @@
     if (runMode === "diario") overMsgs.unshift({ txt: "Reto del día: " + score + " puntos", color: "#ffd23f" });
     // media hora jugando: un aviso amable (solo al acabar, nunca en mitad de la partida)
     if (restOn && playSecs >= 1800) { playSecs = 0; overMsgs.push({ txt: "Llevas media hora jugando. ¿Un descanso?", color: "#bfe8ff" }); }
-    emit("partidaFin", { mode: runMode, score, seed: runSeed, y: ghostRec.slice(0, GHOST_MAX), char: selectedChar().id, flag: flagOf(selectedChar()), name: store.get(NAME_KEY, "") || "" });
+    if (!TRUCADA) emit("partidaFin", { mode: runMode, score, seed: runSeed, q: runQ, y: ghostRec.slice(0, GHOST_MAX), char: selectedChar().id, flag: flagOf(selectedChar()), name: store.get(NAME_KEY, "") || "" });
     setState(STATE.DYING);
   }
 
@@ -1817,7 +2001,7 @@
     const name = store.get(NAME_KEY, null), jugadas = (Number(store.get(PLAYED_KEY, 0)) || 0) + 1;
     if (!name && !level) store.set(PLAYED_KEY, jugadas);
     const askName = !level && runMode === null && best > 0 && !name && !nameAsked && jugadas >= 3;
-    if ((newBest && name) || askName) {
+    if (((newBest || newProof) && name) || askName) {
       if (!name) { nameAsked = true; setState(STATE.NAME); showNameOverlay(); return; }
       publishRecord(name);
     }
@@ -1837,7 +2021,7 @@
   function loadRanking() {
     const lb = window.TacoLeaderboard;
     if (!lb || !lb.ranking) return;
-    lb.ranking().then((r) => { rankCache = r; }).catch(() => {});
+    lb.ranking().then((r) => { rankCache = limpia(r); mirar(r.map((x) => x.q), () => { rankCache = limpia(r); }); }).catch(() => {});
   }
   const niceName = (n) => { n = String(n || "").trim(); return n.length <= 2 ? n : n.charAt(0).toUpperCase() + n.slice(1).toLowerCase(); };
   function nextGoal() {
@@ -1938,11 +2122,14 @@
     "cony", "cabro", "pixa", "verga", "marica", "marico", "facha", "fatxa"];
   const LEET = { 0: "o", 1: "i", 3: "e", 4: "a", 5: "s", 7: "t", "@": "a", $: "s", "€": "e" };
   function nameBad(name) {
-    let s = String(name || "").toLowerCase().replace(/ñ/g, "\u0001").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/\u0001/g, "ñ");
+    const crudo = String(name || "").normalize("NFKC");
+    if (/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/.test(crudo)) return true; // letras que no se ven o que dan la vuelta al texto
+    if (/[\u0370-\u052f]/.test(crudo) && /[a-z]/i.test(crudo)) return true; // letras griegas o rusas mezcladas con las nuestras, para colar una palabrota
+    let s = crudo.toLowerCase().replace(/ñ/g, "\u0001").normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/\u0001/g, "ñ");
     s = s.replace(/[013457@$€]/g, (ch) => LEET[ch]);
     const words = s.split(/[^a-zñ]+/).filter(Boolean), all = words.join("");
     // «puuuta» y «pollllla»: las letras repetidas tres veces o más se dejan en una y en dos
-    const forms = [all, all.replace(/(.)\1{2,}/g, "$1"), all.replace(/(.)\1{2,}/g, "$1$1")];
+    const forms = [all, all.replace(/(.)\1{2,}/g, "$1"), all.replace(/(.)\1{2,}/g, "$1$1"), all.replace(/v/g, "u")];
     for (const f of forms) for (const b of BAD_PARTS) if (f.includes(b)) return true;
     for (const w of words.concat(all)) if (BAD_WORDS.includes(w)) return true;
     return false;
@@ -1977,11 +2164,12 @@
     const lb = window.TacoLeaderboard, name = store.get(NAME_KEY, null);
     if (syncing || !CAN_SEND || !lb || !lb.submitScore || !name || best <= 0 || store.get(PENDING_KEY, null) !== "1") return;
     syncing = true;
-    const sent = best, sentName = name;
-    lb.submitScore(name, best, Number(store.get(BEST_FOOD_KEY, 0)) || 0, flagOf(selectedChar())).then((r) => {
+    const pr = readJSON(PROOF_KEY), sent = pr.p || 0;
+    lb.submitScore(name, flagOf(selectedChar()), pr.q ? pr : null).then((r) => {
       syncing = false;
       if (r === "sin-red") return;                 // se queda pendiente
-      if (best > sent || store.get(NAME_KEY, null) !== sentName) { syncRecord(); return; } // cambió mientras se enviaba
+      if (r === "espera") { setTimeout(syncRecord, 60000); return; } // la base pide que pase más tiempo: se vuelve a intentar
+      if ((readJSON(PROOF_KEY).p || 0) > sent || store.get(NAME_KEY, null) !== name) { syncRecord(); return; } // cambió mientras se enviaba
       store.del(PENDING_KEY);
     }, () => { syncing = false; });
   }
@@ -2145,7 +2333,8 @@
     if (lbMode === "paises") {
       window.TacoLeaderboard.ranking().then((rows) => {
         const by = {};
-        for (const r of rows || []) {
+        mirar((rows || []).map((r) => r.q));
+        for (const r of limpia(rows)) {
           if (!flagName(r.flag)) continue;
           const c = by[r.flag] || (by[r.flag] = { f: r.flag, pts: 0, n: 0 });
           c.pts += Number(r.score) || 0; c.n++;
@@ -2159,15 +2348,21 @@
       }).catch(() => { lbList.innerHTML = '<li class="lbEmpty">No se pudo cargar el ranking</li>'; });
       return;
     }
-    window.TacoLeaderboard.ranking().then((rows) => {
+    const pinta = (rows) => {
+      if (lbMode !== "jugadores") return;
       rankCache = rows;
       if (!rows || !rows.length) { lbList.innerHTML = '<li class="lbEmpty">Aún no hay puntuaciones. ¡Sé el primero!</li>'; return; }
       lbList.innerHTML = rows.map((r, i) => {
         const name = cleanName(r.name).replace(/[<>&"']/g, "");
         const cls = [i < 3 ? "top" + (i + 1) : "", r.id === me ? "lbMe" : ""].join(" ").trim();
         const fl = cfg.banderaRanking ? flagImg(r.flag) : "";
-        return `<li${cls ? ` class="${cls}"` : ""}><span class="lbRank">${i + 1}</span>${fl}<span class="lbName">${name}${r.id === me ? " <small>(tú)</small>" : ""}</span><span class="lbScore">${Number(r.score) || 0}</span></li>`;
+        return `<li${cls ? ` class="${cls}"` : ""}><span class="lbRank">${i + 1}</span>${fl}<span class="lbName">${name}${r.id === me ? " <small>(tú)</small>" : ""}</span>${r.pend ? '<small class="lbPend">comprobando…</small>' : ""}<span class="lbScore">${Number(r.score) || 0}</span></li>`;
       }).join("") + note;
+    };
+    window.TacoLeaderboard.ranking().then((todas) => {
+      const rows = limpia(todas);
+      pinta(rows);
+      if (rows.some((r) => r.pend)) mirar((todas || []).map((r) => r.q), () => pinta(limpia(todas)));
     }).catch(() => { lbList.innerHTML = '<li class="lbEmpty">No se pudo cargar el ranking</li>'; });
   }
 
@@ -2304,7 +2499,7 @@
         if (runMode === "carrera") { if (window.ElsPanetsUI && window.ElsPanetsUI.openLive) window.ElsPanetsUI.openLive(); return; }
         if (p && runMode !== "turnos" && inRect(p, u.share)) {
           snd.click();
-          if (window.ElsPanetsUI && window.ElsPanetsUI.shareChallenge) window.ElsPanetsUI.shareChallenge({ score, seed: runSeed, y: [-Math.round(band.h)].concat(ghostRec.slice(0, GHOST_MAX - 1)), char: selectedChar().id });
+          if (window.ElsPanetsUI && window.ElsPanetsUI.shareChallenge) window.ElsPanetsUI.shareChallenge({ score, seed: runSeed, q: runQ, y: [-Math.round(band.h)].concat(ghostRec.slice(0, GHOST_MAX - 1)), char: selectedChar().id });
           return;
         }
         if (!p || inRect(p, u.again)) {
@@ -2317,6 +2512,22 @@
         return;
     }
   }
+
+  // ---------- El juego, en una sola pestaña (23/12/2026) ----------
+  // Con dos abiertas, cada una llevaba su cuenta: se compraba en una y la otra devolvía los panets.
+  // Manda la última que se abre; la otra se para y ya no guarda nada.
+  const TAB_KEY = "elsPanetsPestana", tabId = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  store.set(TAB_KEY, tabId);
+  window.addEventListener("storage", (e) => {
+    if (e.key !== TAB_KEY || !e.newValue || e.newValue === tabId || quieto) return;
+    if (state === STATE.PLAY || state === STATE.COUNT) setState(STATE.PAUSE);
+    quieto = true;
+    const el = document.createElement("div");
+    el.id = "tabOverlay"; el.className = "overlay";
+    el.innerHTML = '<div class="nameCard"><div class="nameTitle">Abierto en otro sitio</div><p class="rtInfo">Els Panets está abierto en otra pestaña o ventana. Para no liar tus panets, solo se puede jugar en una.</p><button type="button" class="bigBtn">Jugar aquí</button></div>';
+    el.querySelector("button").addEventListener("click", () => location.reload());
+    document.body.appendChild(el);
+  });
 
   // ---------- Botón «atrás» de Android (16/11/2026) ----------
   // La app hace «atrás» en el historial si puede, y si no, se cierra. Mientras hay
@@ -2439,9 +2650,9 @@
         if (stateT >= SEGUIR_SECS) declineSeguir();
         break;
       case STATE.COUNT:
-        // acabada la cuenta se sigue; si iba cayendo, la caída empieza de cero
+        // acabada la cuenta se sigue; si iba cayendo, la caída empieza de cero (las tres primeras pausas del vuelo)
         { const k = Math.floor(stateT / COUNT_STEP); if (k !== countTick && k < 3) { countTick = k; snd.tick(3 - k); } }
-        if (stateT >= COUNT_STEP * 3) { countTick = -1; snd.tick(0); setState(STATE.PLAY); player.vy = Math.min(player.vy, 0); }
+        if (stateT >= COUNT_STEP * 3) { countTick = -1; snd.tick(0); setState(STATE.PLAY); if (player.vy > 0 && frenos < 3) { frenos++; player.vy = 0; apuntaToque("R"); } }
         break;
     }
 
@@ -2468,6 +2679,7 @@
 
   function stepPlay(dt) {
     if (raceOn() && race.stun > 0) { runT += dt; stepStun(dt); return; }
+    if (cinta) cinta.n++;
     // paraguas: cae despacio
     const umb = powerOn("paraguas");
     player.vy = Math.min(player.vy + GRAVITY * dt, umb ? 420 : 720); // 23/12: solo frena la caída; el aleteo es el de siempre
@@ -6106,7 +6318,7 @@
   // letra que se encoge lo justo para caber en un ancho
   function fitSize(t, size, max) { ctx.font = size + "px " + FONT; return Math.min(size, (size * max) / Math.max(1, ctx.measureText(t).width)); }
   // el regalo del día, arriba en medio, mientras no se haya cogido
-  const giftReady = () => best > 0 && !dailyState().claimed;
+  const giftReady = () => { if (best <= 0) return false; const st = dailyState(); return !st.claimed || st.sinRed; };
   function openGift() { if (window.ElsPanetsUI && window.ElsPanetsUI.openDaily) window.ElsPanetsUI.openDaily(); }
   function drawStart() {
     if (viewIndex >= shownCount()) viewChar(0); // lo denegaron mientras lo mirabas
@@ -7063,95 +7275,9 @@
     });
   }
 
-  // ---------- Medición de la dificultad (solo en el ordenador, con ?prueba) ----------
-  // Juega partidas enteras con las reglas de verdad y un jugador automático, sin dibujar,
-  // sin sonido y sin guardar nada. modo "seguro": pasa por el hueco sin arriesgar;
-  // "goloso": va a por toda la comida y las filas. ruido: torpeza del jugador, en puntos
-  // de pantalla (0 = perfecto). viejas: con las reglas de la versión anterior, para comparar.
-  function simulate(runs, opts) {
-    opts = opts || {};
-    const max = opts.max || 600, greedy = opts.modo === "goloso", noise = opts.ruido || 0;
-    const keep = { state, hucha, best, placeFrom, placeTo, placeT };
-    const res = { partidas: runs, llegan: 0, puntos: [], segundos: [], comida: [0, 0], apartada: [0, 0], filas: [0, 0], sueltas: [0, 0], muertes: [] };
-    const gauss = () => (Math.random() + Math.random() + Math.random() - 1.5) * 1.15;
-    sim = true; oldRules = !!opts.viejas;
-    try {
-      for (let r = 0; r < runs; r++) {
-        resetRun(); state = STATE.PLAY; simDead = false;
-        spawnColumn(LW + 60); player.vy = FLAP_V;
-        const seenC = new Set(), seenB = new Set();
-        let t = 0, lastFlap = 0, slip = 0;
-        while (!simDead && score < max && t < 900) {
-          const hx = player.x + 1, hy = player.y - 5, hr = player.hitR * miniK;
-          // la columna que toca pasar y la siguiente
-          let a = null, b = null;
-          for (let i = 0; i < cols.length; i++) {
-            const c = cols[i]; seenC.add(c);
-            if (c.x + COL_W + CAP_OUT > hx - hr) { if (!a) a = c; else if (!b) b = c; }
-          }
-          for (let i = 0; i < bites.length; i++) seenB.add(bites[i]);
-          let ty = groundTop() * 0.5;
-          if (a) {
-            const top = a.gapY, bot = a.gapY + a.gap;
-            ty = bot - 30;                                            // por la parte baja del hueco
-            if (b && b.gapY < a.gapY - 40) ty = top + 82;             // la siguiente está más arriba: por la parte alta
-            if (greedy) {
-              if (a.food && !a.eaten) ty = clamp(a.gapY + a.gap / 2 + a.fdy + 26, top + 80, bot - 26);
-              // una fila antes de la columna: se va a por ella
-              let bite = null;
-              for (let i = 0; i < bites.length; i++) { const q = bites[i]; if (!q.eaten && q.x > hx - 12 && q.x < a.x - CAP_OUT - 8 && (!bite || q.x < bite.x)) bite = q; }
-              if (bite && bite.x - hx < 170) ty = bite.y + 22;
-            }
-            // nunca apuntar a chocar con el suelo
-            ty = Math.min(ty, groundTop() - hr - 16);
-          }
-          let want = hy > ty + 4 + slip;
-          // si la siguiente está más abajo, no aletea de más al salir: se deja caer (como haría una persona)
-          if (a && b && b.gapY > a.gapY + 40 && a.x - CAP_OUT < hx + hr) {
-            const te = Math.max(0, (a.x + COL_W + CAP_OUT + hr - hx) / speed), yExit = hy + player.vy * te + 0.5 * GRAVITY * te * te;
-            if (yExit < a.gapY + a.gap - hr - 4) want = false;
-            // y si va a hacer falta un aleteo, mejor pronto que justo al salir
-            else if (te > 0.27 && te <= 0.36 && hy - 62 - hr > a.gapY + 2) want = true;
-          }
-          const fast = hy > ty + 40 ? -300 : -80;
-          if (want && player.vy > fast && t - lastFlap > 0.09) {
-            player.vy = FLAP_V; lastFlap = t;
-            slip = noise ? gauss() * noise : 0;                       // el siguiente toque llega antes o después de lo ideal
-          }
-          stepPlay(STEP); t += STEP;
-          particles.length = 0; floaters.length = 0;
-        }
-        if (!simDead) res.llegan++;
-        else if (res.muertes.length < 10) { const c = cols.find((q) => q.x + COL_W + CAP_OUT > player.x - 14) || {}; res.muertes.push({ puntos: score, y: Math.round(player.y - 5), vy: Math.round(player.vy), dx: Math.round(c.x - player.x), arriba: Math.round(c.gapY), abajo: Math.round(c.gapY + c.gap), suelo: Math.round(groundTop()) }); }
-        res.puntos.push(score); res.segundos.push(Math.round(t));
-        const hxEnd = player.x;
-        for (const c of seenC) {
-          if (!c.food || isPower(c.kind) || SPECIALS[c.kind] || c.x + COL_W > hxEnd) continue;
-          const k = c.fdy ? res.apartada : res.comida; k[1]++; if (c.eaten) k[0]++;
-        }
-        const rows = new Map();
-        for (const q of seenB) { if (!q.eaten && q.x > hxEnd - 40) continue; res.sueltas[1]++; if (q.eaten) res.sueltas[0]++; rows.set(q.row, q.row.n); }
-        for (const n of rows.values()) { res.filas[1]++; if (n === 3) res.filas[0]++; }
-      }
-    } finally {
-      sim = false; oldRules = false; simDead = false;
-      resetRun();
-      state = keep.state; hucha = keep.hucha; best = keep.best; placeFrom = keep.placeFrom; placeTo = keep.placeTo; placeT = keep.placeT;
-    }
-    const sorted = res.puntos.slice().sort((x, y) => x - y), pct = (a) => (a[1] ? Math.round((a[0] * 100) / a[1]) : 0);
-    return {
-      partidas: runs, llegan: res.llegan, tope: max, muertes: res.muertes,
-      media: Math.round(res.puntos.reduce((s, v) => s + v, 0) / runs), mediana: sorted[Math.floor(runs / 2)], peor: sorted[0],
-      segundosMedia: Math.round(res.segundos.reduce((s, v) => s + v, 0) / runs),
-      comidaCentro: pct(res.comida) + " %", comidaApartada: pct(res.apartada) + " % de " + res.apartada[1],
-      filasEnteras: pct(res.filas) + " % de " + res.filas[1], empanadillasDeFila: pct(res.sueltas) + " %",
-    };
-  }
-
   // Para probar sin jugar (solo en el ordenador): ?prueba deja tocar la partida desde la consola
   if (LOCAL && QS.has("prueba")) {
     window.elsPanetsPrueba = {
-      simular: simulate,
       // las cinco columnas de abajo, una por lugar, en una imagen
       columnas: () => {
         const cv = document.createElement("canvas"); cv.width = 5 * 90 * 2; cv.height = 300 * 2;
@@ -7315,6 +7441,11 @@
     passSeen: () => { if (pass.nuevos) { pass.nuevos = 0; store.set(PASS_KEY, JSON.stringify(pass)); } },
     route: () => (MUNDO ? MUNDO.ROUTE : []), drawStampTo, STAMP_PANETS, PASS_PANETS, dishName: (i) => (COMIDAS ? COMIDAS.name(i) : ""),
     // misiones, logros, tienda de mejoras (17/11/2026)
+    // comprobar vuelos (23/12/2026)
+    vale, limpia, mirar, cleanName, CORTE, TOPE,
+    prueba: () => readJSON(PROOF_KEY),
+    // la cuenta va a cambiar lo guardado: desde aquí no se escribe nada más
+    quieto: () => { quieto = true; }, parado: () => quieto,
     on: (ev, f) => (listeners[ev] = listeners[ev] || []).push(f),
     addHucha: (n) => { if (n > 0) addHucha(n); },
     best: () => best,
@@ -7388,7 +7519,7 @@
     charName: (id) => { const c = CHARACTERS.find((x) => x.id === id); return !c ? id : c.custom ? (c.name ? niceName(c.name) : "Tu personaje") : c.name ? niceName(c.name) : "El gris"; },
     sfx: (n) => { try { if (snd[n]) snd[n](); } catch (e) {} },
     // Ajustes (16/11/2026)
-    VERSION: 56,
+    VERSION: 57,
     settings: () => ({ volMusica: musicOn ? Math.round(musicVol * 100) : 0, volEfectos: sfxOn ? Math.round(sfxVol * 100) : 0, ahorro: saveOn, calma: calmOn, musica: musicOn, efectos: sfxOn, vibracion: vibraOn, destellos: softFlash, calidadBaja: lowQ, descanso: restOn, nombre: store.get(NAME_KEY, "") || "", mejor: best }),
     setMusic: (on) => { setMusic(on); if (on) startMusic(); },
     setSfx,
@@ -7419,6 +7550,7 @@
         for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && (k.startsWith("elsPanets") || k.startsWith("tacoSuitFlap"))) keys.push(k); }
         for (const k of keys) localStorage.removeItem(k);
       } catch (e) {}
+      quieto = true; // si no, las misiones se volvían a guardar solas
     },
   };
 
