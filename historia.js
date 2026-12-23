@@ -30,7 +30,7 @@
       h += "</div>";
       if (pick >= 0) {
         const I = EP.levelInfo(world, pick), st = EP.levelStars(world, pick);
-        h += `<div class="stPick"><b>Nivel ${pick + 1}${I.boss ? " · ¡la gaviota!" : ""}</b><ul>${I.goals.map((g, i) => `<li class="${i < st ? "ok" : ""}">${i < st ? "★" : "☆"} ${esc(g)}</li>`).join("")}</ul>
+        h += `<div class="stPick"><b>Nivel ${pick + 1}${I.boss ? " · ¡la gaviota!" : ""}</b><ul>${I.goals.map((g, i) => { const ok = EP.levelMarked(world, pick) ? EP.levelDid(world, pick, i + 1) : i < st; return `<li class="${ok ? "ok" : ""}">${ok ? "★" : "☆"} ${esc(g)}</li>`; }).join("")}</ul>
           <button type="button" id="stPlay" class="bigBtn">¡Jugar!</button></div>`;
       } else h += '<p class="stHint">Elige un nivel. Cada uno tiene 3 estrellas: llegar, comer y un reto.</p>';
     }

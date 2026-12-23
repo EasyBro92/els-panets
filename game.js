@@ -81,6 +81,12 @@
   let lowQ = store.get(QUALITY_KEY, "alta") === "baja";       // calidad baja: menos resolución y sin adornos
   let softFlash = store.get(FLASH_KEY, "1") !== "0";          // «Reducir destellos», activado de serie
 
+  // 23/12/2026: en un iPhone instalado, lo de arriba baja para no quedar debajo de la hora y la isla
+  let topPad = 0;
+  const padProbe = document.createElement("div");
+  padProbe.style.cssText = "position:fixed;top:0;left:0;width:0;height:0;visibility:hidden;padding-top:env(safe-area-inset-top)";
+  document.body.appendChild(padProbe);
+  const lowered = (draw) => { if (!topPad) { draw(); return; } ctx.save(); ctx.translate(0, topPad); draw(); ctx.restore(); };
   function resize() {
     const vw = window.innerWidth || LW, vh = window.innerHeight || 700;
     // hasta 1000 de alto: los móviles 20:9 y más largos se llenan sin bandas a los lados
@@ -110,6 +116,7 @@
     // el alto del juego sale del lienzo real, para que se pinte hasta la última fila de puntos
     if (fill) LH = Math.max(640, Math.min(1000, Math.ceil(canvas.height / k - 0.01)));
     ctx.setTransform(k, 0, 0, k, 0, 0);
+    topPad = Math.max(0, Math.min(70, (parseFloat(getComputedStyle(padProbe).paddingTop) || 0) * LW / Math.max(1, cssW) - 6));
     offCv.width = canvas.width; offCv.height = canvas.height;
     offCtx.setTransform(k, 0, 0, k, 0, 0);
   }
@@ -138,8 +145,9 @@
   let musicVol = volOf(VOLM_KEY), sfxVol = volOf(VOLS_KEY);
   let saveOn = store.get(SAVE_KEY, "0") === "1";  // unas 30 imágenes por segundo
   let calmOn = store.get(CALM_KEY, "0") === "1";  // sin gente, coches ni pájaros por el fondo
+  const MUSIC_LEVEL = 0.34;                       // para que la música quede suave por debajo de los efectos
   // el oído nota el volumen al cuadrado: así la barra se siente pareja
-  const musicGain = () => (musicOn ? 0.12 * musicVol * musicVol : 0), sfxGain = () => (sfxOn ? 0.8 * sfxVol * sfxVol : 0);
+  const musicGain = () => (musicOn ? MUSIC_LEVEL * musicVol * musicVol : 0), sfxGain = () => (sfxOn ? 0.8 * sfxVol * sfxVol : 0);
 
   function audio() {
     if (!actx) {
@@ -197,20 +205,27 @@
     s.stop(t + dur + 0.02);
   }
 
+  // Efectos con los instrumentos de la música y en su mismo tono (23/12/2026): así nada desafina.
+  // notas: [cuándo, grado de la escala, volumen]. Si el instrumento aún no está listo, suena la onda sencilla.
+  function chime(ins, notes, vol) {
+    if (!sfxOn || sim || !audio()) return;
+    for (const [d, g, v] of notes) if (!(MUSICA && MUSICA.toca(ins, g, vol * (v || 1), d, sfx))) tone(MUSICA ? MUSICA.hz(g) : 523, 0.16, "sine", vol * 0.4 * (v || 1), 0, d);
+  }
+  const CLIMB = [8, 9, 10, 12, 13, 15, 16, 17, 19, 20, 22, 23, 24];
   const snd = {
-    flap() { noise(0.13, 0.35, "bandpass", 700, 1800); },
+    flap() { noise(0.13, 0.26, "bandpass", 640 + Math.random() * 120, 1800); },
     eat() {
-      noise(0.05, 0.4, "highpass", 2500);
-      noise(0.05, 0.3, "highpass", 3000, 0, 0.06);
-      tone(784, 0.1, "triangle", 0.18, 0, 0.02);
-      tone(1175, 0.14, "triangle", 0.16, 0, 0.09);
+      noise(0.05, 0.26, "highpass", 2500);
+      noise(0.05, 0.2, "highpass", 3000, 0, 0.06);
+      chime("marimba", [[0.02, 8], [0.09, 12, 0.9]], 0.27);
     },
-    point(k) { const f = Math.pow(2, Math.min(k || 0, 12) / 24); tone(1568 * f, 0.12, "sine", 0.1); tone(2093 * f, 0.16, "sine", 0.07, 0, 0.05); },
-    hit() { tone(160, 0.28, "square", 0.12, -100); noise(0.25, 0.5, "lowpass", 900, 200); },
+    point(k) { chime("celesta", [[0, CLIMB[Math.min(k || 0, CLIMB.length - 1)]]], 0.13); },
+    hit() { tone(170, 0.24, "triangle", 0.3, -100); noise(0.22, 0.45, "lowpass", 900, 200); },
     fall() { tone(880, 0.55, "sine", 0.07, -560, 0.12); },
-    click() { tone(660, 0.05, "triangle", 0.12); },
-    record() { [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.22, "triangle", 0.16, 0, i * 0.09)); },
-    medal() { [1319, 1568, 2093].forEach((f, i) => tone(f, 0.18, "sine", 0.08, 0, i * 0.07)); },
+    click() { if (!sfxOn || sim) return; if (!(audio() && MUSICA && MUSICA.golpe("madera", 0.15, 0, sfx))) tone(660, 0.05, "triangle", 0.12); },
+    record() { chime("celesta", [[0, 5], [0.12, 6], [0.24, 8], [0.42, 10], [0.54, 12], [0.7, 15, 1.2]], 0.14); chime("marimba", [[0.24, 1], [0.7, 1], [0.7, 5]], 0.12); },
+    medal() { chime("celesta", [[0, 12], [0.07, 13], [0.14, 15]], 0.09); },
+    tick(n) { chime("marimba", [[0, n > 0 ? 5 : 8]], 0.2); },
     // cámara: clic del obturador y el chasquido del espejo
     shutter() {
       noise(0.03, 0.7, "highpass", 3500);
@@ -229,11 +244,11 @@
       [659, 880, 1175].forEach((f, i) => tone(f, 0.12, "triangle", 0.15, 0, 0.09 + i * 0.07));
     },
     // poder cogido: subida rápida de notas
-    power() { [523, 784, 1047, 1568].forEach((f, i) => tone(f, 0.12, "sine", 0.12, 0, i * 0.05)); },
+    power() { chime("vibra", [[0, 5], [0.05, 8], [0.1, 10], [0.15, 12]], 0.13); },
     // el escudo se rompe y te salva
-    shieldPop() { noise(0.18, 0.45, "bandpass", 2200, 600); tone(988, 0.25, "triangle", 0.14, 400, 0.02); },
-    // lugar nuevo
-    place() { [784, 988, 1175].forEach((f, i) => tone(f, 0.3, "triangle", 0.1, 0, i * 0.12)); },
+    shieldPop() { noise(0.18, 0.35, "bandpass", 2200, 600); chime("celesta", [[0.02, 12], [0.09, 15]], 0.12); },
+    // lugar nuevo: las tres notas de la casa, «Els-pa-NETS», y arriba
+    place() { chime("vibra", [[0, 5], [0.14, 6], [0.28, 8, 1.2]], 0.16); chime("celesta", [[0.46, 10], [0.58, 12]], 0.1); },
     // 05/12/2026: el gato maúlla al salir y bufa al chocar
     miau() {
       tone(560, 0.1, "triangle", 0.12, 280);
@@ -246,6 +261,7 @@
   function setMusic(on) {
     musicOn = on;
     store.set(MUSIC_KEY, on ? "1" : "0");
+    if (MUSICA) MUSICA.activa(on);
     if (musicBus) musicBus.gain.setTargetAtTime(musicGain(), actx.currentTime, 0.04);
   }
   function setMusicVol(v) {
@@ -268,109 +284,40 @@
     if (sfx) sfx.gain.setTargetAtTime(sfxGain(), actx.currentTime, 0.04);
   }
 
-  // Música: aire de joropo (3/4, re mayor) con bajo, cuatro rasgueado y melodía.
-  const E = 0.125; // duración de una corchea
-  const N = {
-    D2: 73.42, G2: 98.0, A2: 110.0,
-    D3: 146.83, Fs3: 185.0, G3: 196.0, A3: 220.0, B3: 246.94, Cs4: 277.18, D4: 293.66, E4: 329.63,
-    Fs4: 369.99, G4: 392.0, A4: 440.0, B4: 493.88, Cs5: 554.37, D5: 587.33, E5: 659.25, Fs5: 739.99,
-  };
-  const CHORDS = {
-    D: { bass: [N.D2, N.A2], notes: [N.D3, N.Fs3, N.A3, N.D4] },
-    G: { bass: [N.G2, N.D3], notes: [N.G3, N.B3, N.D4, N.G4] },
-    A: { bass: [N.A2, N.E4 / 2], notes: [N.A3, N.Cs4, N.E4, N.A4] },
-  };
-  const PROG = ["D", "D", "G", "A", "D", "G", "A", "D"];
-  const MELODY = [
-    N.A4, 0, N.Fs4, N.A4, N.D5, 0,
-    N.Fs5, 0, N.E5, N.D5, N.A4, 0,
-    N.B4, 0, N.D5, N.B4, N.G4, 0,
-    N.A4, 0, N.Cs5, N.E5, N.Cs5, N.A4,
-    N.D5, 0, N.Fs5, N.D5, N.A4, 0,
-    N.G4, N.B4, N.D5, 0, N.B4, N.G4,
-    N.E5, 0, N.Cs5, N.A4, N.Cs5, N.E5,
-    N.D5, 0, 0, N.A4, N.D5, 0,
-  ];
-  const STRUM = [1, 0, 1, 1, 0, 1];
-  let musicStarted = false, nextStep = 0, step = 0;
-
-  function musicNote(t, f, dur, type, vol) {
-    const o = actx.createOscillator(), g = actx.createGain();
-    o.type = type;
-    o.frequency.value = f;
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(vol, t + 0.01);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    o.connect(g).connect(musicBus);
-    o.start(t);
-    o.stop(t + dur + 0.03);
+  // ---------- Música (musica.js, 23/12/2026) ----------
+  // Un tema propio que en cada pantalla y en cada país suena con sus instrumentos. Aquí solo se
+  // dice dónde está el jugador; la música cambia sola al acabar el compás, sin cortes.
+  const MUSICA = window.ElsPanetsMusica || null;
+  const STORY_SCENE = ["ve", "do", "montana", "pueblo", "es"];
+  let musicStarted = false;
+  let countTick = -1;
+  const shopEl = document.getElementById("boxOverlay");
+  function sceneNow() {
+    if (shopEl && !shopEl.classList.contains("hidden")) return "tienda";
+    if (state === STATE.OVER || state === STATE.NAME) return raceOn() || (levelResult && levelResult.win) ? (xmas ? "navidad" : "inicio") : "fin";
+    if (state === STATE.START) return xmas ? "navidad" : "inicio";
+    if (level && level.boss) return "gaviota";
+    return worldOn() ? MUNDO.ROUTE[placeTo].id : STORY_SCENE[placeTo] || "ve";
   }
-
-  // 17/11/2026: una música por lugar. La ciudad sigue con el joropo; la playa, merengue
-  // suave; la montaña, vals; el pueblo, rumba; Barcelona, rumba catalana. Se cambia al
-  // acabar el compás, sin cortes. En el fin de partida suena más baja.
-  const mtof = (m) => 440 * Math.pow(2, (m - 69) / 12);
-  const STYLES = [null,
-    { e: 0.12, bar: 8, prog: ["C", "C", "F", "G", "C", "F", "G", "C"], ch: { C: [[36, 43], [60, 64, 67]], G: [[43, 38], [59, 62, 65, 67]], F: [[41, 36], [57, 60, 65]] },
-      bass: { 0: 0, 3: 1, 4: 0, 6: 1 }, strum: [0.13, 0, 0.09, 0.11, 0, 0.09, 0.11, 0.05], wave: "triangle", mvol: 0.09,
-      mel: [72, 0, 76, 0, 79, 77, 76, 0, 74, 0, 72, 0, 76, 0, 0, 0, 77, 0, 81, 0, 79, 77, 76, 0, 74, 0, 79, 0, 77, 76, 74, 0,
-        76, 0, 79, 0, 84, 0, 81, 79, 77, 0, 76, 0, 74, 72, 0, 0, 74, 76, 77, 79, 77, 0, 74, 0, 72, 0, 0, 67, 72, 0, 0, 0] },
-    { e: 0.2, bar: 6, prog: ["G", "G", "D", "D", "C", "G", "D", "G"], ch: { G: [[43], [59, 62, 67]], D: [[38], [57, 62, 66]], C: [[36], [60, 64, 67]] },
-      bass: { 0: 0 }, strum: [0, 0, 0.08, 0, 0.08, 0], wave: "sine", mvol: 0.12,
-      mel: [74, 0, 0, 0, 71, 0, 79, 0, 0, 0, 78, 76, 74, 0, 0, 0, 69, 0, 72, 0, 74, 0, 72, 0, 72, 0, 0, 0, 76, 0, 74, 0, 71, 0, 67, 0,
-        69, 0, 72, 0, 71, 69, 67, 0, 0, 0, 0, 0] },
-    { e: 0.115, bar: 8, prog: ["Am", "G", "F", "E", "Am", "G", "F", "E"], ch: { Am: [[45, 40], [57, 60, 64]], G: [[43, 38], [55, 59, 62]], F: [[41, 36], [53, 57, 60]], E: [[40, 35], [52, 56, 59, 64]] },
-      bass: { 0: 0, 3: 1, 6: 0 }, strum: [0.13, 0, 0.07, 0.11, 0, 0.11, 0.07, 0], wave: "triangle", mvol: 0.09,
-      mel: [76, 0, 77, 76, 74, 0, 72, 0, 74, 0, 72, 71, 72, 0, 0, 0, 72, 0, 74, 72, 71, 0, 69, 0, 71, 0, 68, 0, 64, 0, 0, 0,
-        69, 72, 76, 0, 77, 76, 74, 0, 74, 0, 79, 77, 76, 74, 72, 0, 72, 74, 72, 71, 69, 0, 0, 0, 68, 0, 71, 0, 76, 0, 0, 0] },
-    { e: 0.11, bar: 8, prog: ["D", "Bm", "G", "A", "D", "Bm", "G", "A"], ch: { D: [[38, 45], [62, 66, 69]], Bm: [[47, 42], [59, 62, 66]], G: [[43, 38], [59, 62, 67]], A: [[45, 40], [61, 64, 69]] },
-      bass: { 0: 0, 3: 1, 4: 0, 7: 1 }, strum: [0.12, 0, 0.09, 0.11, 0.05, 0.11, 0.09, 0], wave: "square", mvol: 0.055,
-      mel: [74, 0, 78, 0, 81, 0, 78, 76, 74, 0, 71, 0, 74, 0, 0, 0, 71, 0, 74, 0, 79, 78, 76, 0, 76, 0, 78, 76, 73, 0, 0, 0,
-        78, 0, 81, 0, 86, 0, 83, 81, 78, 0, 76, 0, 74, 0, 71, 0, 74, 76, 78, 79, 78, 0, 76, 0, 73, 0, 76, 0, 74, 0, 0, 0] },
-  ];
-  let musicStyle = 0;
-  const styleBar = (st) => (st ? st.bar : 6);
   function musicTick() {
-    if (!actx) return;
-    const want = state === STATE.START || state === STATE.READY ? 0 : worldOn() ? MUNDO.ROUTE[placeTo].mus : placeTo;
-    const mv = state === STATE.OVER || state === STATE.NAME ? 0.55 : 1;
-    while (nextStep < actx.currentTime + 0.15) {
-      // el estilo cambia solo al empezar un compás
-      if (want !== musicStyle && step % styleBar(STYLES[musicStyle]) === 0) { musicStyle = want; step = 0; }
-      const st = STYLES[musicStyle];
-      if (!st) {
-        const bar = Math.floor(step / 6) % PROG.length, pos = step % 6;
-        const ch = CHORDS[PROG[bar]];
-        if (musicOn) {
-          if (pos === 0) musicNote(nextStep, ch.bass[0], E * 2.6, "triangle", 0.7 * mv);
-          if (pos === 3) musicNote(nextStep, ch.bass[1], E * 2.2, "triangle", 0.5 * mv);
-          if (STRUM[pos]) for (let i = 0; i < ch.notes.length; i++) musicNote(nextStep + i * 0.012, ch.notes[i], E * 1.3, "triangle", 0.16 * mv);
-          const m = MELODY[step % MELODY.length];
-          if (m) musicNote(nextStep, m, E * 1.6, "square", 0.08 * mv);
-        }
-        step++;
-        nextStep += E;
-      } else {
-        const bar = Math.floor(step / st.bar) % st.prog.length, pos = step % st.bar, ch = st.ch[st.prog[bar]];
-        if (musicOn) {
-          const b = st.bass[pos];
-          if (b != null && ch[0][b] != null) musicNote(nextStep, mtof(ch[0][b]), st.e * 2.2, "triangle", 0.62 * mv);
-          const sv = st.strum[pos];
-          if (sv) for (let i = 0; i < ch[1].length; i++) musicNote(nextStep + i * 0.012, mtof(ch[1][i]), st.e * 1.2, "triangle", sv * 1.15 * mv);
-          const m = st.mel[step % st.mel.length];
-          if (m) musicNote(nextStep, mtof(m), st.e * 1.7, st.wave, st.mvol * mv);
-        }
-        step++;
-        nextStep += st.e;
-      }
-    }
+    if (!actx || !MUSICA) return;
+    const id = sceneNow(), quiet = state === STATE.PAUSE || state === STATE.SEGUIR || state === STATE.COUNT;
+    MUSICA.escena(id);
+    MUSICA.sordina(quiet ? 0.5 : 1);
+    MUSICA.carrera(raceOn() && state !== STATE.OVER);
+    // cuanto más lejos, más instrumentos: sube un poco dentro de cada país y con los puntos
+    MUSICA.fuerza(raceOn() ? 0.45 + 0.5 * clamp(raceTime() / RACE_SECS, 0, 1) : state === STATE.PLAY || state === STATE.DYING ? 0.3 + 0.35 * legK() + 0.35 * Math.min(1, score / 250) : state === STATE.READY ? 0.2 : 0.75);
+    // los sonidos del país siguiente se van preparando con tiempo
+    if (raceOn() && worldOn()) MUSICA.preparar(MUNDO.ROUTE[racePlace(race.leg + 1)].id);
+    else if (state === STATE.PLAY && worldOn() && legK() > 0.5) MUSICA.preparar(MUNDO.ROUTE[(placeTo + 1) % MUNDO.ROUTE.length].id);
   }
-
   function startMusic() {
-    if (musicStarted || !audio()) return;
+    if (musicStarted || !audio() || !MUSICA) return;
     musicStarted = true;
-    nextStep = actx.currentTime + 0.1;
-    setInterval(musicTick, 50);
+    MUSICA.activa(musicOn);
+    MUSICA.escena(sceneNow());
+    MUSICA.arranca(actx, musicBus, lowQ);
+    setInterval(musicTick, 120);
   }
 
   function vibrate(p) { if (!vibraOn || sim) return; try { if (navigator.vibrate) navigator.vibrate(p); } catch (e) {} }
@@ -618,7 +565,7 @@
   // (estelas y gorros para todos los personajes). Cada día hay premio y la racha lo sube.
   const HUCHA_KEY = "elsPanetsHucha", OWN_KEY = "elsPanetsCosas", WEAR_KEY = "elsPanetsPuesto", DAILY_KEY = "elsPanetsDiario", PITY_KEY = "elsPanetsCajas";
   const BOX_COST = 50, PITY_EVERY = 10, DAILY = [10, 15, 20, 25, 30, 40, 50];
-  const readJSON = (k) => { try { return JSON.parse(store.get(k, "{}")) || {}; } catch (e) { return {}; } };
+  const readJSON = (k) => { try { const v = JSON.parse(store.get(k, "{}")); return v && typeof v === "object" && !Array.isArray(v) ? v : {}; } catch (e) { return {}; } };
   let hucha = Number(store.get(HUCHA_KEY, 0)) || 0;
   let owned = readJSON(OWN_KEY), wear = readJSON(WEAR_KEY);
   function addHucha(n) { hucha = Math.max(0, hucha + Math.round(n)); store.set(HUCHA_KEY, hucha); }
@@ -687,7 +634,7 @@
   }
   const dayStr = (d) => d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate();
   function dailyState() {
-    const s = readJSON(DAILY_KEY), today = dayStr(new Date()), yest = dayStr(new Date(Date.now() - 864e5)), before = dayStr(new Date(Date.now() - 2 * 864e5));
+    const s = readJSON(DAILY_KEY), today = dayStr(new Date()), ago = (n) => { const d = new Date(); return dayStr(new Date(d.getFullYear(), d.getMonth(), d.getDate() - n)); }, yest = ago(1), before = ago(2);
     if (s.last === today) return { claimed: true, streak: s.streak || 1, idx: ((s.streak || 1) - 1) % 7 };
     // 21/11/2026: protector de racha gratis, una vez cada 7 días, si solo se ha saltado un día
     const saved = s.last === before && (s.streak || 0) > 1 && (!s.prot || Date.now() - s.prot >= 7 * 864e5);
@@ -970,7 +917,7 @@
   const ABILITIES = {
     gris: "Suerte de principiante: empieza cada partida con una vida extra",
     blanco: "Sus fotos valen 2 puntos más",
-    deportista: "Deportista: aletea un poco más fuerte",
+    deportista: "Reflejos: la cámara lenta le dura 2 segundos más",
     nuria: "El imán le dura 1 segundo más",
     maria: "Encuentra más empanadillas doradas",
     polo: "Los puntos x2 le duran 2 segundos más",
@@ -981,7 +928,7 @@
     propio: "Ahorrador: 10 % más de panets en la hucha",
   };
   const abil = () => selectedChar().id;
-  const ABIL_TIME = { nuria: ["iman", 1], polo: ["doble", 2], maykel: ["mini", 2], pamela: ["paraguas", 2] };
+  const ABIL_TIME = { nuria: ["iman", 1], polo: ["doble", 2], maykel: ["mini", 2], pamela: ["paraguas", 2], deportista: ["lenta", 2] };
   const powerTime = (k) => { const a = ABIL_TIME[abil()]; return POWERS[k].time + (upgrades[k] || 0) + (a && a[0] === k ? a[1] : 0); };
   function buyUpgrade(k) {
     const lv = upgrades[k] || 0;
@@ -1003,10 +950,15 @@
   let lives = 0; // vidas extra (corazones), como mucho 2
   // racha: comer seguidas sin dejarse ninguna; desde 5, cada empanadilla da 1 punto más
   let combo = 0, runMaxCombo = 0, runPowers = 0, runPlaces = 0;
+  // un aviso encima de otro: el nuevo sube hasta que hay sitio
+  function say(o) {
+    while (floaters.some((f) => Math.abs(f.y - f.t * 40 - o.y) < 25 && Math.abs(f.x - o.x) < 130)) o.y -= 26;
+    floaters.push(o);
+  }
   function gainCombo() {
     combo++;
     if (combo > runMaxCombo) runMaxCombo = combo;
-    if (combo >= 5 && combo % 5 === 0) floaters.push({ x: Math.max(player.x + 30, 90), y: player.y - 62, txt: "¡RACHA x" + combo + "!", t: 0, size: 20, color: "#ffe066" });
+    if (combo >= 5 && combo % 5 === 0) say({ x: Math.max(player.x + 30, 90), y: player.y - 62, txt: "¡RACHA x" + combo + "!", t: 0, size: 20, color: "#ffe066" });
     return combo >= (abil() === "chaqueta" ? 4 : 5) ? 1 : 0;
   }
   const POWER_MIN_SCORE = 5, POWER_GAP_COLS = 6, POWER_CHANCE = 0.22;
@@ -1029,6 +981,19 @@
   const MUNDO = window.ElsPanetsMundo || null;
   const worldOn = () => !!MUNDO && !level;
   const nPlaces = () => (worldOn() ? MUNDO.ROUTE.length : PLACES.length);
+  // 23/12/2026: el viaje sigue donde lo dejaste: se sale del último país sellado (con el pasaporte lleno,
+  // de uno al azar). Un país dura 50 puntos y, como poco, 16 columnas, para que dé tiempo a verlo.
+  const LEG_COLS = 16;
+  let legScore = 0, legCols = 0, runCols = 0, pagado = 0, freeStart = Math.floor(Math.random() * 99);
+  const legK = () => Math.min(clamp((score - legScore) / PLACE_EVERY, 0, 1), clamp(legCols / LEG_COLS, 0, 1));
+  function startPlace() {
+    const n = nPlaces();
+    if (!worldOn() || runMode !== null || START_SCORE > 0) return Math.floor(START_SCORE / PLACE_EVERY) % n;
+    if (passCount() >= n) return freeStart % n;
+    let i = 0;
+    while (i + 1 < n && pass.s[MUNDO.ROUTE[i + 1].id]) i++;
+    return i;
+  }
   const placeDef = (i) => (worldOn() ? MUNDO.ROUTE[i] : PLACES[i]);
   const groundOf = (i) => (worldOn() ? MUNDO.ROUTE[i].g : PLACES[i]);
   let placeFrom = 0, placeTo = 0, placeT = 1, placeBanner = 0;
@@ -1040,92 +1005,286 @@
   let ghost = null, ghostRec = [], runT = 0;
   try { ghost = JSON.parse(store.get(GHOST_KEY, "null")); } catch (e) { ghost = null; }
   const adminConfig = () => (window.TacoLeaderboard && window.TacoLeaderboard.getConfig && window.TacoLeaderboard.getConfig()) || {};
-  // ---------- Partida en directo (17/11/2026) ----------
-  // El rival juega a la vez en su móvil: llegan sus alturas (30 por segundo, en tandas)
-  // y se dibuja un poco por detrás (LIVE_DELAY) para que se mueva suave aunque la red tiemble.
-  const LIVE_DELAY = 8;
-  let liveAt = 0; // hora (Date.now) en que arranca la partida en directo
-  function liveFeed(d) {
-    if (!rival || !rival.live || !d) return;
-    if (d.y && d.y.length) {
-      const ys = rival.y, i = Math.max(0, d.i | 0);
-      // si se perdió alguna tanda, se rellena en línea recta
-      if (i > ys.length && ys.length) { const a = ys[ys.length - 1], from = ys.length; for (let k = from; k < i; k++) ys[k] = a + (d.y[0] - a) * (k - from + 1) / (i - from + 1); }
-      for (let k = 0; k < d.y.length; k++) if (i + k <= ys.length) ys[i + k] = d.y[k];
-      if (ys.length > rival.n) { rival.n = ys.length; rival.recvAt = Date.now(); }
+  // ---------- Carrera en línea (23/12/2026) ----------
+  // Varios a la vez por el mismo recorrido, cada uno a su ritmo y sin chocar entre ellos. Dura lo mismo
+  // para todos y gana quien llega más lejos. Comer da turbo; chocar no elimina: se para un momento y se
+  // sigue. Los huecos salen de la semilla y del número de columna, así que son idénticos en todos los
+  // móviles, sean altos o bajos (RACE_H es la franja donde se vuela, siempre del mismo alto).
+  const RACE_SECS = (LOCAL && Number(QS.get("carrera"))) || 90, RACE_LEG = 15, RACE_TURBO = 0.28, RACE_H = 544, RACE_M = 24, RACE_LAG = 0.35;
+  const TURBO_FOOD = 0.8, TURBO_BITE = 0.3, TURBO_GOLD = 2.5, TURBO_MAX = 4, RACE_STUN = 1.3;
+  let race = null;
+  const raceOn = () => runMode === "carrera" && !!race;
+  const raceTime = () => (race.sim != null ? race.sim : (Date.now() - race.at) / 1000);
+  const raceOff = () => Math.max(0, (groundTop() - RACE_H) * 0.5);
+  const raceBase = (n) => 166 + 28 * clamp(n / 60, 0, 1);  // velocidad sin turbo, según la columna
+  const raceGap = (n) => 184 - 16 * clamp(n / 60, 0, 1);
+  // el recorrido de un robot: siempre el mismo con la misma semilla, así todos ven lo mismo
+  function botTrack(seed, slot) {
+    const R = seededRng((seed ^ Math.imul(slot, 0x9e3779b1)) >>> 0), lv = [0.3, 0.5, 0.7, 0.92][Math.floor(R() * 4)], D = [0], dt = 0.1;
+    let d = 0, tb = 0, k = 0, stun = 0, sp = raceBase(0), food = 2 + R(), crash = 7 + R() * 14;
+    for (let i = 1; i <= (RACE_SECS + 3) * 10; i++) {
+      if (stun > 0) { stun -= dt; sp = 0; }
+      else {
+        tb = Math.max(0, tb - dt); k += ((tb > 0 ? 1 : 0) - k) * 0.22;
+        sp += (raceBase(d / SPACING) * (1 + RACE_TURBO * k) - sp) * 0.3;
+        if ((food -= dt) <= 0) { food = 1 + R() * 0.7; if (R() < lv) tb = Math.min(TURBO_MAX, tb + TURBO_FOOD); }
+        if ((crash -= dt) <= 0) { crash = (10 + R() * 16) * (0.4 + lv * 1.5); stun = RACE_STUN; tb = 0; k = 0; }
+      }
+      d += sp * dt; D.push(d);
     }
-    if (d.s != null) rival.score = d.s;
-    if (d.dead) rival.dead = true;
-    if (d.gone) { rival.gone = true; rival.dead = true; }
+    return D;
   }
-  function stepLiveRival(dt) {
-    if (!rival || !rival.live || rival.n < 2) return;
-    const last = rival.n - 1, tgt = Math.min(last, last - LIVE_DELAY + (Date.now() - rival.recvAt) * 0.03);
-    if (rival.di == null || Math.abs(tgt - rival.di) > 45) rival.di = Math.max(0, tgt);
-    else rival.di = Math.min(last, rival.di + dt * 30 + (tgt - rival.di) * Math.min(1, dt * 3));
-    if (rival.dead && rival.di >= last - 0.01) rival.fade = Math.max(0, rival.fade - dt * 1.2);
-  }
-  function liveRivalY() {
-    if (!rival || !rival.live || rival.n < 2 || rival.di == null) return null;
-    const i0 = Math.floor(rival.di), fr = rival.di - i0, ys = rival.y;
-    return ys[i0] + ((ys[Math.min(i0 + 1, rival.n - 1)] - ys[i0]) || 0) * fr;
-  }
-  function drawLiveRival() {
-    if (state !== STATE.PLAY && state !== STATE.DYING) return;
-    if (rival.fade <= 0) return;
-    const y = liveRivalY();
-    if (y == null) return;
-    const def = CHARACTERS[rival.ci] && !CHARACTERS[rival.ci].custom ? CHARACTERS[rival.ci] : CHARACTERS[0];
-    ctx.save(); ctx.globalAlpha = 0.5 * rival.fade;
-    drawChar(dressed(def), player.x, y, 0, worldT * 8, PLAYER_SCALE, "");
-    ctx.globalAlpha = 0.9 * rival.fade;
-    text(rival.name || "Rival", player.x, y - 48, 14, "#fff", "#3b2414", 4);
-    ctx.restore();
-  }
-  // marcador del rival, debajo del contador de empanadillas
-  function drawLiveHud() {
-    const ahead = rival.score > score, t = (rival.gone ? rival.name + " se ha ido" : rival.name + ": " + rival.score + (rival.dead ? " (ha caído)" : ""));
-    ctx.font = "16px " + FONT;
-    const w = Math.min(LW - 40, ctx.measureText(t).width + 30);
-    ctx.fillStyle = "rgba(40,24,12,0.5)";
-    roundRect(LW / 2 - w / 2, 158, w, 26, 13); ctx.fill();
-    text(t, LW / 2, 172, 16, ahead && !rival.dead ? "#ffd23f" : "#fff");
-  }
-  function drawLiveReady() {
-    drawScoreHud();
-    text("¡EN DIRECTO!", LW / 2, LH * 0.22, 44, "#ffd23f", "#5a2a06", 10);
-    text("contra " + ((rival && rival.name) || "tu amigo"), LW / 2, LH * 0.22 + 42, 22, "#fff", "#3b2414", 5);
-    const left = (liveAt - Date.now()) / 1000;
-    if (left > 0) {
-      const n = Math.ceil(left), f = 1 - (left - (n - 1));
-      ctx.save();
-      ctx.globalAlpha = Math.min(clamp(f / 0.2, 0, 1), clamp((1 - f) / 0.3, 0, 1));
-      ctx.translate(LW / 2, LH * 0.46);
-      const sc = 1.08 - 0.08 * easeOut(f); ctx.scale(sc, sc);
-      text(String(Math.min(9, n)), 0, 0, 96, "#fff", "#2a1c14", 12);
-      ctx.restore();
-    }
-    text("Salís los dos a la vez", LW / 2, LH * 0.46 + 78, 20, "#fff", "#2a1c14", 5);
-  }
-  function startLive(seed, rv, at) {
+  // racers: [{ id, name, c, sel, bot }] (sin ti)
+  function startRace(seed, racers, at) {
     if (state !== STATE.START && state !== STATE.OVER && state !== STATE.READY) return false;
-    level = null; levelResult = null;
-    runMode = "directo"; nextSeed = seed >>> 0; liveAt = at;
-    rival = Object.assign({ live: true, name: "Rival", ci: 0, y: [], n: 0, recvAt: 0, di: null, score: 0, dead: false, gone: false, fade: 1 }, rv || {});
+    level = null; levelResult = null; rival = null;
+    runMode = "carrera"; nextSeed = seed >>> 0;
+    race = { seed: seed >>> 0, at, d: 0, k: 0, turbo: 0, stun: 0, col: 0, crashes: 0, leg: 0, start: Math.floor(seed % 997), pos: 1, shownPos: 0, posT: 0, over: false, sim: null, list: [], ahead: null, told: 0 };
+    race.rivals = racers.map((r) => Object.assign({ buf: [], D: r.bot ? botTrack(seed, r.bot) : null, d: 0, x: 0, y: null, seen: false, gone: false, fin: null }, r, { look: raceLook(r), spr: [] }));
     resetRun();
-    loadRanking();
+    placeFrom = placeTo = racePlace(0); placeT = 1; if (worldOn()) MUNDO.reset(placeTo);
+    lastGapY = raceOff() + RACE_H / 2 - gap / 2; speed = raceBase(0);
     tutStep = -1;
     setState(STATE.READY);
     return true;
   }
+  const racePlace = (leg) => (worldOn() ? (race.start + leg) % MUNDO.ROUTE.length : 0);
+  // el aspecto de otro jugador: su personaje con su ropa, o el que se ha creado (viene en números)
+  function raceLook(r) {
+    try {
+      if (r.sel) { const n = String(r.sel).split(".").map(Number), o = {}; ["tipo", "sexo", "piel", "peinado", "pelo", "ojos", "barba", "ropa", "color", "pantalon", "pelaje", "extra", "bandera"].forEach((k, i) => (o[k] = n[i] | 0)); return Object.assign({}, CUSTOM_BASE, window.ElsPanets.buildLook(o)); }
+    } catch (e) {}
+    const [id, o] = String(r.c || "gris").split(":"), def = CHARACTERS.find((c) => c.id === id && !c.custom) || CHARACTERS[0];
+    return dressed(def, clamp(Number(o) || 0, 0, 3));
+  }
+  // cada rival se pinta una vez en seis posturas de aleteo: dibujar siete a la vez no pesa
+  const SPR = 150;
+  function raceSprite(r, ph) {
+    if (!r.spr[ph]) {
+      const cv = document.createElement("canvas"); cv.width = cv.height = SPR * 2;
+      const keep = ctx; ctx = cv.getContext("2d");
+      try { ctx.scale(2, 2); drawChar(r.look, SPR / 2, SPR / 2 + 8, 0, (ph / 6) * Math.PI * 2, PLAYER_SCALE, ""); } catch (e) {} finally { ctx = keep; }
+      r.spr[ph] = cv;
+    }
+    return r.spr[ph];
+  }
+  // llega por la red dónde estaba: { t: segundo de carrera, d: distancia, y: altura }
+  function raceFeed(id, p) {
+    const r = race && race.rivals.find((q) => q.id === id);
+    if (!r || !p) return;
+    if (p.gone) { r.gone = true; return; }
+    if (p.fin != null) { r.fin = p.fin; return; }
+    const b = r.buf, l = b[b.length - 1];
+    if (l && p.t <= l.t) return;
+    b.push({ t: p.t, d: p.d, y: p.y }); r.gone = false;
+    if (b.length > 40) b.shift();
+  }
+  // dónde va cada rival ahora. Su altura va un pelín atrasada (para que se mueva suave); su distancia se
+  // adelanta con la velocidad que llevaba, así los puestos salen iguales en todos los móviles.
+  function raceWhere(r, T) {
+    if (r.D) { const i = clamp(T * 10, 0, r.D.length - 1.001), a = Math.floor(i); r.d = r.D[a] + (r.D[a + 1] - r.D[a]) * (i - a); return; }
+    if (r.fin != null && T >= RACE_SECS) { r.d = r.fin; return; }
+    const b = r.buf;
+    if (!b.length) return;
+    const t = T - RACE_LAG; let i = b.length - 1;
+    while (i > 0 && b[i].t > t) i--;
+    const p = b[i], q = b[i + 1], l = b[b.length - 1], f = q ? clamp((t - p.t) / (q.t - p.t), 0, 1) : 0;
+    const v = b.length > 1 ? (l.d - b[Math.max(0, b.length - 4)].d) / Math.max(0.05, l.t - b[Math.max(0, b.length - 4)].t) : 0;
+    const d = l.d + v * clamp(T - l.t, 0, 0.7), y = (q ? p.y + (q.y - p.y) * f : p.y) + raceOff();
+    if (!r.seen) { r.seen = true; r.d = d; r.y = y; }
+    r.td = d; r.y = y;
+  }
+  // altura del camino en un punto de la pantalla: por el centro de los huecos (robots, y para que nadie atraviese una columna)
+  function racePath(x) {
+    let a = null, b = null;
+    for (const c of cols) { const m = c.x + COL_W / 2; if (m <= x) { if (!a || m > a.x + COL_W / 2) a = c; } else if (!b || m < b.x + COL_W / 2) b = c; }
+    const ca = a ? a.gapY + a.gap / 2 : null, cb = b ? b.gapY + b.gap / 2 : null;
+    if (ca == null) return cb == null ? LH * 0.42 : cb;
+    if (cb == null) return ca;
+    const x0 = a.x + COL_W, x1 = b.x;
+    return lerp(ca, cb, smooth(clamp((x - x0) / Math.max(1, x1 - x0), 0, 1)));
+  }
+  function raceTurbo(s) {
+    if (race.turbo <= 0 && race.k < 0.2) chime("vibra", [[0, 8], [0.06, 12]], 0.08);
+    race.turbo = Math.min(TURBO_MAX, race.turbo + s);
+  }
+  function raceCrash() {
+    race.stun = RACE_STUN; race.crashes++; race.turbo = 0; race.k = 0; speed = 0; combo = 0;
+    shieldSafe = RACE_STUN + 1.5;
+    snd.hit(); vibrate(40);
+    burst(player.x, player.y, CRASH_COLORS, 12, 130);
+    floaters.push({ x: Math.max(player.x + 20, 90), y: player.y - 50, txt: "¡Uy!", t: 0, size: 24, color: "#fff" });
+  }
+  // parado tras chocar: se le lleva con suavidad al centro del hueco siguiente
+  function stepStun(dt) {
+    race.stun -= dt;
+    const c = cols.find((q) => q.x + COL_W + CAP_OUT > player.x - 20);
+    player.y += ((c ? c.gapY + c.gap / 2 + 6 : LH * 0.42) - player.y) * Math.min(1, dt * 4);
+    player.vy = 0; player.rot += (0 - player.rot) * Math.min(1, dt * 6); player.flap += dt * 12;
+    if (race.stun <= 0) { player.vy = FLAP_V * 0.55; speed = raceBase(race.d / SPACING) * 0.55; }
+  }
+  // cuentas de la carrera en cada paso: puesto, países y final
+  function stepRace(dt) {
+    if (!race) return;
+    const T = raceTime();
+    for (const r of race.rivals) {
+      raceWhere(r, T);
+      if (!r.D && r.td != null) r.d += (r.td - r.d) * Math.min(1, dt * 7);
+    }
+    if (state !== STATE.PLAY) return;
+    const leg = Math.floor(clamp(T, 0, RACE_SECS - 0.01) / RACE_LEG);
+    if (leg !== race.leg && worldOn()) {
+      race.leg = leg; placeFrom = placeT < 1 ? placeFrom : placeTo; placeTo = racePlace(leg); placeT = 0; placeBanner = 3.2; stampBanner = false;
+      MUNDO.cross(placeTo, scroll); snd.place();
+    }
+    raceRank(race.d);
+    race.posT = race.pos === race.lastPos ? race.posT + dt : 0; race.lastPos = race.pos;
+    if (race.posT > 0.5 && race.shownPos !== race.pos) {
+      if (race.shownPos && race.pos < race.shownPos && T > 4) {
+        const b = race.list[race.pos]; // a quien acabas de pasar
+        if (b && b.r) floaters.push({ x: LW / 2, y: LH * 0.3, txt: "¡Adelantas a " + b.name + "!", t: -0.5, size: 20, color: "#7dff9a" });
+        chime("celesta", [[0, 8], [0.08, 10], [0.16, 12]], 0.1);
+      }
+      race.shownPos = race.pos;
+    }
+    const left = Math.ceil(RACE_SECS - T);
+    if (left <= 3 && left > 0 && race.told !== left) { race.told = left; snd.tick(left); }
+    if (T >= RACE_SECS) endRace();
+  }
+  function raceRank(myD) {
+    const l = race.rivals.filter((r) => !r.gone || r.fin != null).map((r) => ({ r, id: r.id, name: r.name, d: r.fin != null && race.over ? r.fin : r.d }));
+    l.push({ r: null, id: "yo", name: "Tú", d: myD });
+    l.sort((a, b) => b.d - a.d || (a.r ? 1 : -1));
+    race.list = l; race.pos = l.findIndex((x) => !x.r) + 1;
+    race.ahead = race.pos > 1 ? l[race.pos - 2] : null; race.behind = l[race.pos] || null;
+  }
+  function endRace() {
+    race.over = true;
+    runEarned = Math.max(0, eaten - START_EATEN);
+    if (runEarned) addHucha(runEarned);
+    emit("fin", { score: 0, comidas: runEarned, poderes: 0, lugares: race.leg, racha: runMaxCombo, segundos: Math.round(runT), char: selectedChar().id, record: false, prev: best });
+    chime("celesta", [[0, 5], [0.12, 6], [0.24, 8], [0.42, 10], [0.54, 12]], 0.14);
+    emit("carreraFin", { d: race.d, seed: race.seed });
+    setState(STATE.OVER);
+    pressLockUntil = worldT + 0.7;
+  }
+  function drawRaceRivals() {
+    if (state === STATE.START || (state === STATE.OVER && stateT > 1.2)) return;
+    const ph = Math.floor(worldT * 9), names = []; // los nombres que ya se ven, para que no se pisen
+    for (let i = race.rivals.length - 1; i >= 0; i--) {
+      const r = race.rivals[i];
+      if (r.gone && r.fin == null) continue;
+      if (!r.D && !r.seen && state !== STATE.READY) continue;
+      const x = player.x + r.d - race.d;
+      if (x < -50 || x > LW + 50) { r.dy = null; continue; }
+      const path = racePath(x);
+      let y = r.D || r.y == null ? path + Math.sin(worldT * 5 + i * 1.7) * 9 : r.y;
+      // dentro de una columna va siempre por el hueco
+      const c = cols.find((q) => x > q.x - 30 && x < q.x + COL_W + 30);
+      if (c) y = clamp(y, c.gapY + 26, c.gapY + c.gap - 20);
+      r.dy = r.dy == null ? y : r.dy + (y - r.dy) * 0.3;
+      // quien va pegado a ti se ve casi transparente, para que no estorbe
+      const near = clamp((Math.hypot(x - player.x, r.dy - player.y) - 24) / 70, 0, 1);
+      ctx.globalAlpha = 0.16 + 0.5 * near;
+      ctx.drawImage(raceSprite(r, (ph + i * 2) % 6), x - SPR / 2, r.dy - SPR / 2, SPR, SPR);
+      if (near > 0.25 && !names.some((q) => Math.abs(q[0] - x) < 74 && Math.abs(q[1] - r.dy) < 17)) { names.push([x, r.dy]); ctx.globalAlpha = 0.9 * near; text(r.name, x, r.dy - 46, 13, "#fff", "#3b2414", 4); }
+    }
+    ctx.globalAlpha = 1;
+  }
+  const mmss = (s) => Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0");
+  // arriba: el tiempo, tu puesto, a quién tienes delante y la barra con la cara de todos
+  function drawRaceHud() {
+    const left = Math.max(0, RACE_SECS - Math.max(0, raceTime())), n = race.list.length || race.rivals.length + 1;
+    text(mmss(Math.ceil(left)), LW / 2, 62, 40, left <= 10 ? "#ffd23f" : "#fff", "#2a1c14", 8);
+    ctx.fillStyle = "rgba(40,24,12,0.62)"; roundRect(LW / 2 - 104, 88, 208, 34, 17); ctx.fill();
+    text((race.shownPos || race.pos) + ".º", LW / 2 - 66, 106, 25, (race.shownPos || race.pos) === 1 ? "#ffd23f" : "#fff");
+    text("de " + n, LW / 2 - 24, 107, 14, "#ffe7a3");
+    text(Math.round(race.d / RACE_M) + " m", LW / 2 + 56, 106, 19, "#fff");
+    const o = race.ahead || race.behind;
+    if (o && o.r) { const m = Math.max(1, Math.round(Math.abs(o.d - race.d) / RACE_M)); text(race.ahead ? o.name + ", a " + m + " m" : "Le sacas " + m + " m a " + o.name, LW / 2, 136, 14, "#fff", "#3b2414", 4); }
+    // la barra: de quien va último a quien va primero
+    const x0 = 34, x1 = LW - 34, y = 166; let lo = race.d, hi = race.d;
+    for (const q of race.list) { lo = Math.min(lo, q.d); hi = Math.max(hi, q.d); }
+    const mid = (lo + hi) / 2, half = Math.max(420, (hi - lo) / 2 * 1.08);
+    ctx.fillStyle = "rgba(40,24,12,0.5)"; roundRect(x0 - 8, y - 3, x1 - x0 + 16, 6, 3); ctx.fill();
+    for (let i = race.list.length - 1; i >= -1; i--) {
+      const q = i < 0 ? race.list.find((z) => !z.r) : race.list[i];
+      if (!q || (i >= 0 && !q.r)) continue; // tú, el último: encima de los demás
+      const o2 = q.r || race, tx = lerp(x0, x1, clamp((q.d - mid) / half / 2 + 0.5, 0, 1));
+      o2.bx = o2.bx == null ? tx : o2.bx + (tx - o2.bx) * 0.08;
+      ctx.fillStyle = q.r ? "#fff6e2" : "#ffd23f"; ctx.strokeStyle = "#3b2414"; ctx.lineWidth = q.r ? 1.5 : 2.5;
+      const R = q.r ? 11 : 14;
+      ctx.beginPath(); ctx.arc(o2.bx, y, R, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.save(); ctx.beginPath(); ctx.arc(o2.bx, y, R - 1, 0, Math.PI * 2); ctx.clip();
+      const S = R * 5.4; ctx.drawImage(raceSprite(q.r || raceMe(), 0), o2.bx - S / 2, y - S * 0.42, S, S);
+      ctx.restore();
+    }
+    // turbo: una barra corta sobre el suelo
+    if (race.k > 0.03 && state === STATE.PLAY) {
+      const w = 116, by = groundTop() + 30;
+      ctx.globalAlpha = clamp(race.k * 1.6, 0, 1);
+      ctx.fillStyle = "rgba(40,24,12,0.6)"; roundRect(LW / 2 - w / 2 - 34, by - 13, w + 68 - 26, 26, 13); ctx.fill();
+      text("TURBO", LW / 2 - w / 2 + 2, by + 1, 14, "#ffd23f");
+      ctx.fillStyle = "rgba(255,255,255,0.25)"; roundRect(LW / 2 - 26, by - 4, 84, 8, 4); ctx.fill();
+      ctx.fillStyle = "#ffd23f"; roundRect(LW / 2 - 26, by - 4, Math.max(8, 84 * clamp(race.turbo / TURBO_MAX, 0, 1)), 8, 4); ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+  }
+  let raceMeSpr = null;
+  function raceMe() { const l = worn(selectedChar()); if (!raceMeSpr || raceMeSpr.look !== l) raceMeSpr = { look: l, spr: [] }; return raceMeSpr; }
+  // la parrilla, con la cuenta atrás
+  function drawRaceReady() {
+    const left = (race.at - Date.now()) / 1000, y = Math.max(LH * 0.2, 118);
+    text("¡CARRERA!", LW / 2, y, 46, "#ffd23f", "#5a2a06", 10);
+    text("Gana quien llegue más lejos en " + mmss(RACE_SECS), LW / 2, y + 40, 18, "#fff", "#3b2414", 5);
+    if (left > 0 && left < 9) {
+      const n = Math.ceil(left), f = 1 - (left - (n - 1));
+      if (n <= 3 && countTick !== n) { countTick = n; snd.tick(n); }
+      ctx.save(); ctx.globalAlpha = Math.min(clamp(f / 0.2, 0, 1), clamp((1 - f) / 0.3, 0, 1));
+      const sc = 1.08 - 0.08 * easeOut(f); ctx.translate(LW / 2 + 40, LH * 0.45); ctx.scale(sc, sc);
+      text(String(n), 0, 0, 96, "#fff", "#2a1c14", 12); ctx.restore();
+    }
+    drawFood(counterFood(), LW / 2 - 92, LH * 0.62, 0, 1, true);
+    text("Come para ir más rápido", LW / 2 + 26, LH * 0.62, 17, "#fff", "#3b2414", 5);
+    text("Si chocas, sigues tras un momento", LW / 2, LH * 0.62 + 36, 17, "#fff", "#3b2414", 5);
+  }
+  function beginRace() {
+    setState(STATE.PLAY);
+    if (race.sim == null) race.at = Math.min(race.at, Date.now());
+    spawnRaceCol(LW + 60);
+    player.vy = FLAP_V; snd.tick(0); snd.flap();
+    if (isCat(selectedChar())) snd.miau();
+    emit("partida", { char: selectedChar().id });
+  }
+  // una columna de la carrera: nada depende de cómo vaya cada jugador
+  function spawnRaceCol(x) {
+    const n = race.col++, off = raceOff(), ch = selectedChar();
+    gap = raceGap(n);
+    const top = off + 60, bot = off + RACE_H - 60, vmax = raceBase(n) * (1 + RACE_TURBO);
+    const pick = (prev) => {
+      const T = (SPACING - COL_W - 2 * CAP_OUT - 28) / vmax + 0.12, down = clamp(FLAP_V * T + 0.5 * GRAVITY * T * T + gap - 38, 90, 185);
+      return clamp(clamp(top + gapRng() * (bot - gap - top), prev - 175, prev + down), top, bot - gap);
+    };
+    const y = nextGapY == null ? pick(lastGapY) : clamp(nextGapY, top, bot - gap);
+    lastGapY = y; nextGapY = pick(y);
+    const r1 = itemRng(), r2 = itemRng(), r3 = itemRng(), r4 = itemRng(), r5 = itemRng();
+    const own = (r) => (ch.kind === "dog" ? DOG_FOODS[Math.floor(r * DOG_FOODS.length)] : isCat(ch) ? CAT_FOODS[Math.floor(r * CAT_FOODS.length)] : plainFood());
+    const gold = n % 9 === 7, food = gold || r1 < 0.72, fdy = n > 3 && r2 < 0.35 ? (r3 < 0.5 ? -1 : 1) * (gap / 2 - 36) : 0;
+    cols.push({ x, gapY: y, gap, passed: false, food, kind: gold ? "dorada" : own(r5), eaten: false, bob: r3 * 6, pull: 0, fdy: gold ? 0 : fdy, place: worldOn() ? MUNDO.ROUTE[placeTo].col : placeTo, cty: worldOn() ? placeTo : -1, flag: placeFlag(), girl: null });
+    const cyA = y + gap / 2, cyB = nextGapY + gap / 2;
+    if (n > 2 && Math.abs(cyB - cyA) <= 80 && r4 < 0.55) {
+      const mx = x + COL_W + (SPACING - COL_W) / 2, side = r3 < 0.5 ? -1 : 1, row = { n: 0 };
+      for (let i = -1; i <= 1; i++) bites.push({ x: mx + i * 36, y: (cyA + cyB) / 2 + side * (i === 0 ? 40 : 28), row, eaten: false, pull: 0, ph: i * 0.9, kind: own(r5) });
+    }
+  }
 
   function drawGhost() {
-    if (rival && rival.live) { drawLiveRival(); return; }
+    if (raceOn()) { drawRaceRivals(); return; }
     // el fantasma del rival (reto del día o de un amigo), con su nombre encima
     if (rival && rival.y && rival.y.length && (state === STATE.PLAY || state === STATE.DYING || state === STATE.PAUSE || state === STATE.COUNT)) {
       const i = Math.floor(runT * 30), fade = i < rival.y.length ? 1 : Math.max(0, 1 - (i - rival.y.length) / 20);
       if (fade > 0) {
-        const y = rival.y[Math.min(i, rival.y.length - 1)];
+        const y = bandOut(rival.y[Math.min(i, rival.y.length - 1)]);
         ctx.save(); ctx.globalAlpha = 0.35 * fade;
         drawChar(dressed(CHARACTERS[0]), player.x, y, 0, worldT * 8, PLAYER_SCALE, "");
         ctx.globalAlpha = 0.8 * fade;
@@ -1145,7 +1304,7 @@
     ctx.restore();
   }
 
-  function setState(s) { state = s; stateT = 0; document.body.classList.toggle("enJuego", s !== STATE.START); syncGuard(); }
+  function setState(s) { state = s; stateT = 0; countTick = -1; document.body.classList.toggle("enJuego", s !== STATE.START); syncGuard(); }
 
   // ---------- Dificultad (16/11/2026) ----------
   // Sube poco a poco hasta los 400 puntos (antes se paraba en 100). Al llegar a cada
@@ -1200,6 +1359,9 @@
     const sp = { dorada: "Cómete la empanadilla dorada", sinPoderes: "No cojas ningún poder", racha: "Haz una racha de " + L.k + " seguidas", filas: "Completa una fila de tres" }[L.special];
     return [(L.boss ? "Alcanza a la gaviota" : "Llega a la meta") + " (" + L.len + " columnas)", "Come " + L.foodGoal + " empanadillas", sp];
   }
+  // 23/12/2026: se apunta qué se ha hecho en cada nivel («h»: meta 1, comida 2, reto 3), y se suma entre intentos
+  const levelDid = (w, n, b) => !!(story.h && story.h[w + "-" + n + ":" + b]);
+  const levelMarked = (w, n) => [1, 2, 3].some((b) => levelDid(w, n, b));
   const levelStars = (w, n) => story[w + "-" + n] || 0;
   const worldDone = (w) => levelStars(w, LEVELS_PER_WORLD - 1) > 0;
   const levelOpen = (w, n) => (n === 0 ? w === 0 || worldDone(w - 1) : levelStars(w, n - 1) > 0);
@@ -1207,7 +1369,7 @@
   const totalStars = () => Object.values(story).reduce((a, b) => a + (Number(b) || 0), 0);
   let level = null, levelResult = null;
   // dificultad dentro de un nivel: según el mundo y el nivel, y sube un poco al avanzar
-  const effScore = () => (level ? Math.min(400, level.base + level.passed * 0.8) : score);
+  const effScore = () => (level ? Math.min(400, level.base + level.passed * 0.8) : runMode === "diario" ? runCols * 3 : score); // el reto del día: igual para todos
   function startLevel(w, n) {
     if (!levelOpen(w, n)) return false;
     level = makeLevel(w, n); levelResult = null; nextSeed = level.seed;
@@ -1223,8 +1385,17 @@
     runEarned = Math.max(0, eaten - START_EATEN);
     if (runEarned) addHucha(abil() === "propio" ? Math.round(runEarned * 1.1) : runEarned);
     const foodOk = runEarned >= L.foodGoal, specOk = specialDone(L);
-    const stars = win ? 1 + (foodOk ? 1 : 0) + (specOk ? 1 : 0) : 0;
     const key = L.w + "-" + L.n, prev = story[key] || 0;
+    if (win) {
+      if (!story.h) story.h = {};
+      if (prev >= 3) for (const b of [1, 2, 3]) story.h[key + ":" + b] = 1;
+      story.h[key + ":1"] = 1;
+      if (foodOk) story.h[key + ":2"] = 1;
+      if (specOk) story.h[key + ":3"] = 1;
+      saveStory();
+    }
+    const now = win ? 1 + (foodOk ? 1 : 0) + (specOk ? 1 : 0) : 0;
+    const stars = win ? Math.max(now, [1, 2, 3].filter((b) => levelDid(L.w, L.n, b)).length) : 0;
     let reward = 0;
     if (stars > prev) { reward = (stars - prev) * 10; story[key] = stars; saveStory(); }
     const newWorld = win && L.boss && !prev;
@@ -1252,11 +1423,13 @@
   // recorrido de un amigo contra su fantasma) o "turnos" (varios en el mismo móvil).
   let runMode = null, rival = null; // rival: { name, score, y: [alturas] }
   const todayKey = () => { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
-  const dailySeed = () => { let h = 2166136261; for (const ch of "diario" + todayKey()) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; };
+  const dailySeed = (day) => { let h = 2166136261; for (const ch of "diario" + (day || todayKey())) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; };
   function startMode(mode, seed, rv) {
     if (state !== STATE.START && state !== STATE.OVER) return false;
     level = null; levelResult = null;
     runMode = mode; rival = rv || null; nextSeed = seed;
+    // el alto del móvil del amigo, que viene delante de su fantasma (los retos de antes no lo traen)
+    if (rival && rival.y && rival.y[0] <= -500) rival = Object.assign({}, rival, { alto: -rival.y[0], y: rival.y.slice(1) });
     goReady();
     return true;
   }
@@ -1277,14 +1450,15 @@
     cols.length = 0; particles.length = 0; floaters.length = 0; bites.length = 0; trail.length = 0; trailAcc = 0; overMsgs = [];
     nextGapY = null; sinceLastRow = 0;
     score = START_SCORE; eaten = START_EATEN;
-    if (level) { level.passed = 0; level.spawned = 0; level.rows = 0; level.gold = false; }
+    if (level) { level.passed = 0; level.spawned = 0; level.rows = 0; level.gold = false; level.puesta = false; }
     speed = speedAt(effScore()); gap = gapAt(effScore());
     pendingSpecial = false; photoPending = false; photoT = -1; camFlash = 0; girlfriend = null;
     powerT = {}; shield = false; shieldSafe = 0; sinceLastPower = 0; miniK = 1;
     lives = 0; combo = 0; runMaxCombo = 0; runPowers = 0; runPlaces = 0;
-    placeFrom = placeTo = level ? level.place : Math.floor(START_SCORE / PLACE_EVERY) % nPlaces(); placeT = 1; placeBanner = 0; stampBanner = false;
+    placeFrom = placeTo = level ? level.place : startPlace(); legScore = START_SCORE - (START_SCORE % PLACE_EVERY); legCols = 0; placeT = 1; placeBanner = 0; stampBanner = false;
     if (worldOn()) MUNDO.reset(placeTo);
-    distToSpawn = 0; lastGapY = groundTop() / 2 - gap / 2;
+    runCols = 0; pagado = 0; bandGT = groundTop(); band = makeBand();
+    distToSpawn = 0; lastGapY = band.h / 2 - gap / 2;
     newBest = false; medalPlayed = false;
     player.y = LH * 0.42; player.vy = 0; player.rot = 0;
     skyHour = START_SKY;
@@ -1303,7 +1477,7 @@
 
   // vuelve al inicio (botón INICIO y botón «atrás»)
   function goHome() {
-    level = null; levelResult = null; runMode = null; rival = null; liveAt = 0;
+    level = null; levelResult = null; runMode = null; rival = null; race = null;
     resetRun();
     viewIndex = charIndex;
     setState(STATE.START);
@@ -1316,49 +1490,77 @@
     goHome();
   }
   function pauseGame() {
-    if (runMode === "directo") return;
+    if (runMode === "carrera") return; // la carrera no espera
     if (state === STATE.PLAY || state === STATE.COUNT) setState(STATE.PAUSE);
   }
 
   function beginPlay() {
     setState(STATE.PLAY);
-    spawnColumn(LW + 60);
+    spawnColumn(LW + 60); distToSpawn = -40; // la segunda, a la misma distancia que las demás
     flap();
     if (isCat(selectedChar())) { snd.miau(); floaters.push({ x: player.x + 34, y: player.y - 34, txt: "¡Miau!", t: 0, size: 20, color: "#ffffff" }); }
     // poder de salida comprado en la tienda
     const sp = store.get(START_KEY, "");
-    if (sp && POWERS[sp]) { store.del(START_KEY); collectPower(sp, player.x + 30, player.y); }
+    if (sp && POWERS[sp] && !(level && level.special === "sinPoderes")) { store.del(START_KEY); collectPower(sp, player.x + 30, player.y); }
     // el gris: suerte de principiante
     if (abil() === "gris") lives = Math.max(lives, 1);
     emit("partida", { char: selectedChar().id });
   }
 
   function flap() {
-    player.vy = FLAP_V * (abil() === "deportista" ? 1.06 : 1);
+    if (raceOn() && race.stun > 0) return;
+    player.vy = FLAP_V;
     snd.flap();
     // soplo de aire suave debajo (05/11/2026)
     if (!lowQ && !sim) for (let i = 0; i < 4; i++) particles.push({ x: player.x - 6 + Math.random() * 10, y: player.y + 18, vx: -60 - Math.random() * 50, vy: 40 + Math.random() * 50,
       life: 0.35 + Math.random() * 0.2, max: 0.55, color: "rgba(255,255,255,0.75)", r: 2.5 + Math.random() * 2.5 });
   }
 
+  // 23/12/2026: el recorrido se calcula sobre un alto fijo (band.h) y se coloca en la pantalla de cada
+  // uno. En una partida normal es el de este móvil; en el reto del día, el mismo para todos; en el reto
+  // de un amigo, el de su móvil (llega como primer número del fantasma, en negativo).
+  let band = { h: 0, k: 1, o: 0 }, bandGT = 0;
+  function makeBand() {
+    const gt = groundTop(), h = runMode === "diario" ? 544 : runMode === "reto" && rival && rival.alto ? rival.alto : gt;
+    const k = Math.min(1, gt / h);
+    return { h, k, o: (gt - h * k) / 2 };
+  }
+  const bandIn = (y) => (y - band.o) / band.k, bandOut = (y) => y * band.k + band.o;
+  // si la pantalla cambia en plena partida (girar el móvil, partir la pantalla), todo se recoloca y se para
+  function refit() {
+    const was = band, from = bandGT, gt = groundTop();
+    bandGT = gt; band = makeBand();
+    if (!from || from === gt || !cols) return;
+    const same = band.h === was.h && !raceOn(), k = gt / from;
+    const to = raceOn() ? (y) => y + raceOff() - Math.max(0, (from - RACE_H) * 0.5) : same ? (y) => bandOut((y - was.o) / was.k) : (y) => y * k;
+    for (const c of cols) c.gapY = to(c.gapY + c.gap / 2) - c.gap / 2;
+    for (const b of bites) b.y = to(b.y);
+    player.y = Math.min(to(player.y), gt - 30);
+    if (raceOn()) lastGapY = to(lastGapY);
+    else if (!same) { lastGapY *= k; if (nextGapY != null) nextGapY *= k; }
+    if (Math.abs(gt - from) > 40 && !raceOn() && (state === STATE.PLAY || state === STATE.COUNT)) { shieldSafe = Math.max(shieldSafe, 1.2); pauseGame(); }
+  }
+
   // altura de un hueco: al azar, pero sin alejarse del anterior más de lo que da tiempo a volar
   function pickGapY(prevY, g) {
-    const minY = 70, maxY = groundTop() - 70 - g;
-    const reach = oldRules ? 210 : lerp(210, 170, clamp((speed - 210) / 35, 0, 1));
+    const v = runMode === "diario" ? speedAt(effScore()) : speed;
+    const minY = 70, maxY = band.h - 70 - g;
+    const reach = oldRules ? 210 : lerp(210, 170, clamp((v - 210) / 35, 0, 1));
     // hacia abajo solo se puede caer: a más velocidad, menos tiempo para bajar al hueco siguiente,
     // así que el escalón hacia abajo se acorta para que siempre dé tiempo (aunque se aletee al salir)
-    const T = (SPACING - COL_W - 2 * CAP_OUT - 28) / speed + 0.12;
+    const T = (SPACING - COL_W - 2 * CAP_OUT - 28) / v + 0.12;
     const down = oldRules ? reach : clamp(FLAP_V * T + 0.5 * GRAVITY * T * T + g - 38, 90, reach);
-    const y = clamp(minY + gapRng() * (maxY - minY), prevY - reach, prevY + down);
+    const y = clamp(minY + gapRng() * (maxY - minY), prevY - reach, prevY + (powerOn("paraguas") ? Math.min(90, down) : down));
     return clamp(y, minY, maxY);
   }
 
   function spawnColumn(x) {
     gap = gapAt(effScore());
     if (level) level.spawned++;
-    const y = nextGapY == null ? pickGapY(lastGapY, gap) : clamp(nextGapY, 70, groundTop() - 70 - gap);
-    lastGapY = y;
-    nextGapY = pickGapY(y, gap);
+    const vy = nextGapY == null ? pickGapY(lastGapY, gap) : clamp(nextGapY, 70, band.h - 70 - gap);
+    lastGapY = vy;
+    nextGapY = pickGapY(vy, gap);
+    const y = bandOut(vy + gap / 2) - gap / 2; // donde queda en esta pantalla
     const ch = selectedChar();
     let food = itemRng() < 0.85, kind = "empanada";
     if (pendingSpecial && ch.special) { kind = ch.special; food = true; pendingSpecial = false; }
@@ -1366,7 +1568,7 @@
     else if (isCat(ch)) kind = CAT_FOODS[Math.floor(itemRng() * CAT_FOODS.length)];
     sinceLastPower++;
     if (!SPECIALS[kind] && score >= POWER_MIN_SCORE && sinceLastPower >= POWER_GAP_COLS && itemRng() < POWER_CHANCE) {
-      let pick = Object.keys(POWERS).filter((k) => !(k === "escudo" && shield) && !(k === "corazon" && lives >= 2) && !powerOn(k));
+      let pick = Object.keys(POWERS).filter((k) => !(k === "escudo" && shield) && !(k === "corazon" && lives >= 2) && !powerOn(k) && !(k === "paraguas" && runMode === "diario"));
       // la vida extra sale menos que los demás
       if (pick.length > 1 && itemRng() < 0.6) pick = pick.filter((k) => k !== "corazon");
       if (pick.length) { kind = "p_" + pick[Math.floor(itemRng() * pick.length)]; food = true; sinceLastPower = 0; }
@@ -1376,8 +1578,8 @@
     // lluvia de panets: todas las columnas llevan comida
     if (powerOn("lluvia") && !SPECIALS[kind] && !isPower(kind)) food = true;
     // empanadilla dorada: de vez en cuando, vale 10
-    if (!oldRules && kind === "empanada" && food && score >= 15 && itemRng() < (abil() === "maria" ? 0.08 : 0.05)) kind = "dorada";
-    if (level && level.special === "dorada" && level.spawned === Math.floor(level.len / 2) && !SPECIALS[kind] && !isPower(kind)) { kind = "dorada"; food = true; }
+    if (!oldRules && !SPECIALS[kind] && !isPower(kind) && food && score >= 15 && itemRng() < (abil() === "maria" ? 0.08 : 0.05)) kind = "dorada";
+    if (level && level.special === "dorada" && !level.puesta && level.spawned >= Math.floor(level.len / 2) && !SPECIALS[kind] && !isPower(kind)) { kind = "dorada"; food = true; level.puesta = true; }
     let fdy = 0;
     const normal = !SPECIALS[kind] && !isPower(kind);
     if (!oldRules && normal && food && score >= 10 && itemRng() < 0.35) fdy = (itemRng() < 0.5 ? -1 : 1) * (gap / 2 - 34);
@@ -1387,7 +1589,7 @@
     // del camino recto: riesgo a cambio de premio. Solo si los dos huecos están a una altura
     // parecida, para que dé tiempo a ir y volver.
     sinceLastRow++;
-    const cyA = y + gap / 2, cyB = nextGapY + gap / 2;
+    const cyA = y + gap / 2, cyB = bandOut(nextGapY + gap / 2);
     const rain = powerOn("lluvia");
     const wantRows = level && level.special === "filas" && sinceLastRow >= 2 && Math.abs(cyB - cyA) <= 80;
     if (!oldRules && (rain || wantRows || (score >= 20 && sinceLastRow >= 3 && Math.abs(cyB - cyA) <= 80 && itemRng() < 0.45))) {
@@ -1429,13 +1631,14 @@
     snd.eat();
     vibrate(8);
     burst(x, y, BITE_COLORS, 7, 110);
+    if (raceOn()) raceTurbo(TURBO_BITE);
     if (++b.row.n === 3) {
       if (level) level.rows++;
       addScore(2, x, y - 18);
       floaters.push({ x: Math.max(x, 90), y: y - 46, txt: "¡FILA ENTERA!", t: 0, size: 20, color: "#fff" });
       emit("fila");
     }
-    if (selectedChar().special && eaten % specialEvery(selectedChar()) === 0) pendingSpecial = true;
+    if (selectedChar().special && !raceOn() && eaten % specialEvery(selectedChar()) === 0) pendingSpecial = true;
   }
   const BITE_COLORS = ["#f2a93b", "#c96d16", "#ffe2a0"];
 
@@ -1476,19 +1679,21 @@
   }
 
   function addScore(n, x, y) {
+    if (raceOn()) return; // en la carrera cuenta la distancia
     if (powerOn("doble")) n *= 2;
     score += n;
     scorePop = 1;
     if (n > 1 && x != null) floaters.push({ x, y, txt: "+" + n, t: 0 });
     // lugar nuevo cada 40 puntos
-    const pi = Math.floor(score / PLACE_EVERY) % nPlaces();
-    if (pi !== placeTo && state === STATE.PLAY && !level) {
+    if (state === STATE.PLAY && !level && score - legScore >= PLACE_EVERY && legCols >= LEG_COLS) {
+      const pi = (placeTo + 1) % nPlaces();
+      legScore = score; legCols = 0;
       placeFrom = placeT < 1 ? placeFrom : placeTo;
       placeTo = pi; placeT = 0; placeBanner = 3.2; stampBanner = false;
       if (worldOn()) MUNDO.cross(pi, scroll);
       snd.place();
       runPlaces++;
-      emit("lugar", { i: pi, score });
+      emit("lugar", { i: pi, score, n: runPlaces, poderes: runPowers });
     }
     // pasaporte: el sello del país en el que estás (también el de salida, con el primer punto)
     if (state === STATE.PLAY && worldOn() && !pass.s[MUNDO.ROUTE[placeTo].id]) arrive(placeTo);
@@ -1497,6 +1702,7 @@
 
   // cierra la cuenta de la partida: lo comido va a la hucha y, si es récord, se guarda
   function settleRun() {
+    freeStart++;
     prevBest = best;
     if (runMode === "turnos") {
       runEarned = Math.max(0, eaten - START_EATEN);
@@ -1506,7 +1712,7 @@
     }
     runEarned = Math.max(0, eaten - START_EATEN);
     if (runEarned) addHucha(abil() === "propio" ? Math.round(runEarned * 1.1) : runEarned);
-    emit("fin", { score, comidas: runEarned, poderes: runPowers, lugares: runPlaces, racha: runMaxCombo,
+    emit("fin", { score, comidas: runEarned + pagado, poderes: runPowers, lugares: runPlaces, racha: runMaxCombo,
       segundos: Math.round(runT), char: selectedChar().id, record: score > best, prev: best });
     if (score > best) {
       best = score;
@@ -1521,8 +1727,9 @@
   const CRASH_COLORS = ["#ffffff", "#ffd166", "#ef476f"];
   function crash() {
     if (state !== STATE.PLAY) return;
-    if (sim) { simDead = true; return; }
+    if (sim) { if (raceOn()) raceCrash(); simDead = true; return; }
     if (LOCAL && window.elsPanetsPrueba && window.elsPanetsPrueba.inmortal) return;
+    if (raceOn()) { raceCrash(); return; }
     // vida extra: se salva, sube un poco y atraviesa las columnas un momento
     if (lives > 0) {
       lives--;
@@ -1547,7 +1754,7 @@
   // sí: se paga, vuelve al hueco de la columna que tiene delante y no choca durante un rato
   function acceptSeguir() {
     continued = true;
-    eaten -= SEGUIR_COST;
+    eaten -= SEGUIR_COST; pagado = SEGUIR_COST;
     const c = cols.find((q) => q.x + COL_W + CAP_OUT > player.x - 20);
     player.y = c ? c.gapY + c.gap / 2 + 5 : LH * 0.42; player.vy = 0; player.rot = 0;
     shieldSafe = 2.4;
@@ -1564,21 +1771,23 @@
   function finishCrash() {
     if (level) { finishLevel(false); overMsgs = []; setState(STATE.DYING); return; }
     settleRun();
-    overMsgs = runMode === "turnos" || runMode === "directo" ? [] : buildOverMessages();
+    overMsgs = runMode === "turnos" ? [] : buildOverMessages();
     // reto de un amigo: ¿le has ganado?
     if (runMode === "reto" && rival) overMsgs.unshift(score > rival.score ? { txt: "¡Le has ganado a " + rival.name + "! (" + rival.score + ")", color: "#7dff9a" }
       : score === rival.score ? { txt: "¡Empate con " + rival.name + "!", color: "#ffd23f" } : { txt: rival.name + " te gana: " + rival.score + " puntos", color: "#fff" });
     if (runMode === "diario") overMsgs.unshift({ txt: "Reto del día: " + score + " puntos", color: "#ffd23f" });
     // media hora jugando: un aviso amable (solo al acabar, nunca en mitad de la partida)
-    if (restOn && playSecs >= 1800 && runMode !== "directo") { playSecs = 0; overMsgs.push({ txt: "Llevas media hora jugando. ¿Un descanso?", color: "#bfe8ff" }); }
+    if (restOn && playSecs >= 1800) { playSecs = 0; overMsgs.push({ txt: "Llevas media hora jugando. ¿Un descanso?", color: "#bfe8ff" }); }
     emit("partidaFin", { mode: runMode, score, seed: runSeed, y: ghostRec.slice(0, GHOST_MAX), char: selectedChar().id, flag: flagOf(selectedChar()), name: store.get(NAME_KEY, "") || "" });
     setState(STATE.DYING);
   }
 
+  let nameAsked = false; // una vez por sesión, aunque se cancele
   function finishDying() {
-    if (newBest) {
+    const askName = !level && runMode === null && best > 0 && !store.get(NAME_KEY, null) && !nameAsked;
+    if (newBest || askName) {
       const name = store.get(NAME_KEY, null);
-      if (!name) { setState(STATE.NAME); showNameOverlay(); return; }
+      if (!name) { nameAsked = true; setState(STATE.NAME); showNameOverlay(); return; }
       publishRecord(name);
     }
     goOver();
@@ -1603,9 +1812,9 @@
   function nextGoal() {
     // lo siguiente que se desbloquea con un récord más alto que el que tienes
     const goals = [];
-    for (const c of CHARACTERS) if (!c.custom && c.name && c.unlock > best) goals.push([c.unlock, "a " + niceName(c.name)]);
+    for (const c of CHARACTERS) if (!c.custom && c.name && c.unlock > best && !friendFree(c.id)) goals.push([c.unlock, "a " + niceName(c.name)]);
     for (const p of OUTFIT_PTS) if (p > best) goals.push([p, "ropa nueva"]);
-    for (const k of SPECIES_KEYS) if (SPECIES[k].pts > best) goals.push([SPECIES[k].pts, SPECIES[k].art + " en «Crea tu personaje»"]);
+    for (const k of SPECIES_KEYS) if (SPECIES[k].pts > best) goals.push([SPECIES[k].pts, SPECIES[k].art]);
     goals.sort((a, b) => a[0] - b[0]);
     return goals[0] || null;
   }
@@ -1636,6 +1845,16 @@
     return out;
   }
 
+  // migas con contorno, del color de cada plato (mismo orden que comidas.js), y un aro suave que se abre
+  const MIGAS = [["#f2d27a", "#fff2c9", "#5a9a3a"], ["#e0a04a", "#f6cf8a"], ["#f0c24a", "#d99a2a"], ["#4f9a3a", "#f2e6c8"], ["#f2c14e", "#d9432f", "#5fae3f"], ["#d98f3f", "#7a4424", "#5fae3f"], ["#ffffff", "#f08a5a", "#2a2a2e"], ["#fbf3e2", "#e9d7b8", "#c98a4a"],
+    ["#e0a04a", "#c97a2a"], ["#8a5a2e", "#6fae3f"], ["#f2e2c0", "#c9683a", "#ffffff"], ["#f2c14e", "#d9432f", "#e8b070"], ["#e8a850", "#c97a2a", "#f8d89a"], ["#f2b52e", "#e5533d", "#4f9a3a"], ["#d9c58a", "#a83a6a", "#ffffff"]];
+  function migas(x, y, cs) {
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * 6.283 + Math.random() * 0.4, v = 130 * (0.55 + Math.random() * 0.6);
+      particles.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 60, life: 0.5 + Math.random() * 0.4, max: 0.9, color: cs[i % cs.length], r: 2.2 + Math.random() * 2.4, a: a, w: (Math.random() - 0.5) * 7 });
+    }
+    particles.push({ x, y, vx: 0, vy: 0, life: 0.4, max: 0.4, color: "#fff8e0", r: 12, aro: true });
+  }
   function burst(x, y, colors, n, sp) {
     for (let i = 0; i < n; i++) {
       const a = Math.random() * Math.PI * 2, v = sp * (0.4 + Math.random() * 0.8);
@@ -1891,20 +2110,22 @@
   // ---------- Botones (posiciones según el alto de la pantalla) ----------
   // Se calculan una vez y se guardan: solo cambian con el alto de la pantalla o el número de personajes.
   let uiMemo = null, uiLH = 0, uiCount = 0;
+  let uiPad = 0;
   function ui() {
-    if (uiMemo && uiLH === LH && uiCount === shownCount()) return uiMemo;
-    uiLH = LH; uiCount = shownCount();
+    if (uiMemo && uiLH === LH && uiPad === topPad && uiCount === shownCount()) return uiMemo;
+    uiLH = LH; uiPad = topPad; uiCount = shownCount();
     const cx = LW / 2;
-    const overCardY = LH * 0.27;
+    const overCardY = Math.max(120, Math.min(LH * 0.27, LH - 530)), titleY = Math.max(LH * 0.12, 100 + topPad);
     return uiMemo = {
-      gear: { x: 36, y: 40, r: 22 },
-      cuenta: { x: 92, y: 40, r: 22 },
-      pause: { x: 30, y: 34, r: 16 },
+      titleY, regalo: { x: cx + 132, y: LH * 0.45 + 246, r: 22 },
+      gear: { x: 36, y: 40 + topPad, r: 22 },
+      cuenta: { x: 92, y: 40 + topPad, r: 22 },
+      pause: { x: 32, y: 36 + topPad, r: 18 },
       resume: { x: cx - 110, y: LH * 0.4 + 44, w: 220, h: 60 },
       pauseHome: { x: cx - 80, y: LH * 0.4 + 126, w: 160, h: 48 },
-      rank: { x: LW - 36, y: 40, r: 22 },
-      pass: { x: LW - 92, y: 40, r: 22 }, // 05/12/2026: pasaporte (en el inicio)
-      misiones: { x: LW - 92, y: 40, r: 22 },
+      rank: { x: LW - 36, y: 40 + topPad, r: 22 },
+      pass: { x: LW - 92, y: 40 + topPad, r: 22 }, // 05/12/2026: pasaporte (en el inicio)
+      misiones: { x: LW - 92, y: 40 + topPad, r: 22 },
       charY: LH * 0.31,
       prev: { x: cx - 118, y: LH * 0.31, r: 22 },
       next: { x: cx + 118, y: LH * 0.31, r: 22 },
@@ -1922,7 +2143,7 @@
       mMis: { x: cx + 4, y: LH * 0.45 + 134, w: 88, h: 76 },
       mRetos: { x: cx + 98, y: LH * 0.45 + 134, w: 88, h: 76 },
       charBox: { x: cx - 70, y: LH * 0.31 - 80, w: 140, h: 120 },
-      titleBox: { x: cx - 150, y: LH * 0.12 - 40, w: 300, h: 80 },
+      titleBox: { x: cx - 150, y: titleY - 40, w: 300, h: 80 },
       overCard: { x: cx - 160, y: overCardY, w: 320, h: 240 },
       again: { x: cx - 150, y: overCardY + 262, w: 160, h: 58 },
       home: { x: cx + 20, y: overCardY + 262, w: 130, h: 58 },
@@ -1947,7 +2168,9 @@
     startMusic();
     const u = ui();
     // la rueda de ajustes: en el inicio y en la pausa
-    if (p && (state === STATE.START || state === STATE.PAUSE) && inCircle(p, u.gear)) { snd.click(); if (window.ElsPanetsUI) window.ElsPanetsUI.openSettings(); return; }
+    if (state === STATE.START && stateT < 0.35) return; // el segundo toque de INICIO no abre nada
+    if (p && (state === STATE.START || (state === STATE.PAUSE && stateT > 0.35)) && inCircle(p, u.gear)) { snd.click(); if (window.ElsPanetsUI) window.ElsPanetsUI.openSettings(); return; }
+    if (p && state === STATE.START && giftReady() && inCircle(p, u.regalo)) { snd.click(); openGift(); return; }
     if (p && state === STATE.START && inCircle(p, u.cuenta)) { snd.click(); if (window.ElsPanetsCuenta) window.ElsPanetsCuenta.open(); return; }
     if (p && state === STATE.START && MUNDO && inCircle(p, u.pass)) { snd.click(); if (window.ElsPanetsUI && window.ElsPanetsUI.openPass) window.ElsPanetsUI.openPass(); return; }
     if (p && (state === STATE.START || state === STATE.OVER) && inCircle(p, u.rank)) { snd.click(); showLeaderboard(); return; }
@@ -1959,7 +2182,7 @@
         if (inRect(p, u.hist)) { snd.click(); if (window.ElsPanetsUI && window.ElsPanetsUI.openStory) window.ElsPanetsUI.openStory(); return; }
         // los tres botones grandes del inicio y el personaje (abre la pantalla de personajes)
         if (inRect(p, u.mPers) || inRect(p, u.charBox)) { snd.click(); if (window.ElsPanetsUI && window.ElsPanetsUI.openChars) window.ElsPanetsUI.openChars(); return; }
-        if (inRect(p, u.mShop)) { snd.click(); if (window.ElsPanetsUI) window.ElsPanetsUI.openBox(); return; }
+        if (inRect(p, u.mShop)) { snd.click(); if (hucha >= BOX_COST) seeShop(true); if (window.ElsPanetsUI) window.ElsPanetsUI.openBox(); return; }
         if (inRect(p, u.mMis)) { snd.click(); if (window.ElsPanetsProgreso) window.ElsPanetsProgreso.open(); return; }
         if (inRect(p, u.mRetos)) { snd.click(); if (window.ElsPanetsUI && window.ElsPanetsUI.openRetos) window.ElsPanetsUI.openRetos(); return; }
         // 5 toques seguidos en el título: entrada del admin
@@ -1985,16 +2208,17 @@
           if (++tutStep > 2) { tutStep = -1; store.set(TUTORIAL_KEY, "1"); }
           return;
         }
-        if (runMode === "directo") return;
+        if (runMode === "carrera") return;
         if (stateT > 0.15) beginPlay();
         return;
       case STATE.PLAY:
-        if (p && runMode !== "directo" && inCircle(p, u.pause)) { snd.click(); pauseGame(); return; }
+        if (p && raceOn() && inCircle(p, u.pause)) { snd.click(); if (window.ElsPanetsUI && window.ElsPanetsUI.openLive) window.ElsPanetsUI.openLive(); return; }
+        if (p && runMode !== "carrera" && inCircle(p, u.pause)) { snd.click(); pauseGame(); return; }
         flap();
         return;
       case STATE.SEGUIR:
         // los toques de aletear justo al chocar no cuentan
-        if (!p || stateT < 0.6) return;
+        if (!p || stateT < 0.9) return;
         if (inRect(p, u.segYes)) { snd.click(); acceptSeguir(); return; }
         if (inRect(p, u.segNo)) { snd.click(); declineSeguir(); }
         return;
@@ -2013,15 +2237,15 @@
           if (inRect(p, u.home)) { snd.click(); goHome(); if (window.ElsPanetsUI && window.ElsPanetsUI.openStory) window.ElsPanetsUI.openStory(R.L.w); }
           return;
         }
-        if (runMode === "directo") { if (window.ElsPanetsUI && window.ElsPanetsUI.openLive) window.ElsPanetsUI.openLive(); return; }
+        if (runMode === "carrera") { if (window.ElsPanetsUI && window.ElsPanetsUI.openLive) window.ElsPanetsUI.openLive(); return; }
         if (p && runMode !== "turnos" && inRect(p, u.share)) {
           snd.click();
-          if (window.ElsPanetsUI && window.ElsPanetsUI.shareChallenge) window.ElsPanetsUI.shareChallenge({ score, seed: runSeed, y: ghostRec.slice(0, GHOST_MAX), char: selectedChar().id });
+          if (window.ElsPanetsUI && window.ElsPanetsUI.shareChallenge) window.ElsPanetsUI.shareChallenge({ score, seed: runSeed, y: [-Math.round(band.h)].concat(ghostRec.slice(0, GHOST_MAX - 1)), char: selectedChar().id });
           return;
         }
         if (!p || inRect(p, u.again)) {
           snd.click();
-          if (runMode === "turnos") return; // en turnos manda la ventana de turnos
+          if (runMode === "turnos") { emit("turnoSeguir"); return; } // en turnos manda la ventana de turnos
           if (runMode === "diario" || runMode === "reto") nextSeed = runSeed; // el mismo recorrido
           goReady(); return;
         }
@@ -2061,6 +2285,7 @@
   function backPressed() {
     if (overlayOpen()) { closeOverlays(); return; }
     if (state === STATE.SEGUIR) { declineSeguir(); return; }
+    if (raceOn() && state !== STATE.START) { if (window.ElsPanetsUI && window.ElsPanetsUI.openLive) window.ElsPanetsUI.openLive(); return; }
     if (state === STATE.PLAY || state === STATE.COUNT) pauseGame();
     else if (state === STATE.PAUSE) leaveRun();
     else if (state === STATE.READY || state === STATE.OVER) goHome();
@@ -2104,6 +2329,7 @@
   let streetT = 0;
   const STREET_INFO = { gt: 0, W: 0, scroll: 0, t: 0, night: 0, day: 1, tint: null, cty: null };
   function update(dt) {
+    if (bandGT !== groundTop()) refit();
     worldT += dt;
     if (state !== STATE.PAUSE && state !== STATE.COUNT && state !== STATE.SEGUIR) streetT += dt;
     stateT += dt;
@@ -2127,7 +2353,7 @@
         player.flap += dt * 9;
         break;
       case STATE.READY:
-        if (runMode === "directo" && liveAt && Date.now() >= liveAt) { beginPlay(); break; }
+        if (raceOn() && raceTime() >= 0) { beginRace(); break; }
         player.x = lerp(player.x, 108, Math.min(1, dt * 5));
         player.y = LH * 0.42 + Math.sin(worldT * 3) * 7;
         player.rot = 0;
@@ -2148,16 +2374,17 @@
         break;
       case STATE.COUNT:
         // acabada la cuenta se sigue; si iba cayendo, la caída empieza de cero
-        if (stateT >= COUNT_STEP * 3) { setState(STATE.PLAY); player.vy = Math.min(player.vy, 0); }
+        { const k = Math.floor(stateT / COUNT_STEP); if (k !== countTick && k < 3) { countTick = k; snd.tick(3 - k); } }
+        if (stateT >= COUNT_STEP * 3) { countTick = -1; snd.tick(0); setState(STATE.PLAY); player.vy = Math.min(player.vy, 0); }
         break;
     }
 
-    stepLiveRival(dt);
+    if (raceOn()) stepRace(dt);
     // (las listas se limpian en su sitio, sin crear otras nuevas en cada paso)
     let k = 0;
     for (let i = 0; i < particles.length; i++) {
       const pt = particles[i];
-      pt.x += pt.vx * dt; pt.y += pt.vy * dt; pt.vy += 520 * dt; pt.life -= dt;
+      pt.x += pt.vx * dt; pt.y += pt.vy * dt; if (!pt.aro) pt.vy += 520 * dt; if (pt.w) pt.a += pt.w * dt; pt.life -= dt;
       if (pt.life > 0) particles[k++] = pt;
     }
     particles.length = k;
@@ -2174,14 +2401,15 @@
   }
 
   function stepPlay(dt) {
+    if (raceOn() && race.stun > 0) { runT += dt; stepStun(dt); return; }
     // paraguas: cae despacio
     const umb = powerOn("paraguas");
-    player.vy = Math.min(player.vy + GRAVITY * (umb ? 0.5 : 1) * dt, umb ? 260 : 720);
+    player.vy = Math.min(player.vy + GRAVITY * dt, umb ? 420 : 720); // 23/12: solo frena la caída; el aleteo es el de siempre
     player.y += player.vy * dt;
     // la sombra: se apunta la altura 30 veces por segundo
     runT += dt;
     playSecs += dt;
-    while (ghostRec.length < Math.min(runMode === "directo" ? 20000 : GHOST_MAX, runT * 30)) ghostRec.push(Math.round(player.y));
+    while (ghostRec.length < Math.min(runMode === "carrera" ? 0 : GHOST_MAX, runT * 30)) ghostRec.push(Math.round(bandIn(player.y)));
     const targetRot = clamp(player.vy / 560, -0.42, 1.25);
     player.rot += (targetRot - player.rot) * Math.min(1, dt * 12);
     player.flap += dt * (player.vy < 0 ? 18 : 7);
@@ -2202,11 +2430,16 @@
     }
 
     // la velocidad va hacia la que toca por puntos, sin saltos
-    speed += (speedAt(effScore()) - speed) * Math.min(1, dt * 1.5);
+    if (raceOn()) {
+      race.turbo = Math.max(0, race.turbo - dt);
+      race.k += ((race.turbo > 0 ? 1 : 0) - race.k) * Math.min(1, dt * 2.4);
+      speed += (raceBase(race.d / SPACING) * (1 + RACE_TURBO * race.k) - speed) * Math.min(1, dt * 4);
+      race.d += speed * dt;
+    } else speed += (speedAt(effScore()) - speed) * Math.min(1, dt * 1.5);
     // cámara lenta: el mundo va más despacio (el personaje no)
     const wsp = worldSpeed();
     distToSpawn += wsp * dt;
-    if (distToSpawn >= SPACING) { distToSpawn -= SPACING; if (!level || level.spawned < level.len) spawnColumn(LW + 20); }
+    if (distToSpawn >= SPACING) { distToSpawn -= SPACING; if (raceOn()) spawnRaceCol(LW + 60 - distToSpawn); else if (!level || level.spawned < level.len) spawnColumn(LW + 20); }
 
     // filas de tres: se cogen de cerca (o vienen solas con el imán)
     let nb = 0;
@@ -2231,7 +2464,7 @@
         else { crash(); return; }
       }
       if (!c.passed && c.x + COL_W < hx - hr) {
-        c.passed = true; addScore(1); snd.point(combo);
+        c.passed = true; runCols++; legCols++; addScore(1); if (!raceOn()) snd.point(combo);
         // en la historia: ¿última columna? ¡meta!
         if (level && ++level.passed >= level.len) { winLevel(); return; }
         // se ha dejado la empanadilla: la racha vuelve a empezar
@@ -2253,18 +2486,19 @@
           if (SPECIALS[c.kind]) { collectSpecial(c.kind, fx, fy); continue; }
           eaten++;
           const gold = c.kind === "dorada", extra = gainCombo();
+          if (raceOn()) raceTurbo(gold ? TURBO_GOLD : TURBO_FOOD);
           addScore((gold ? 10 : 3) + extra, fx, fy - 20);
           if (gold && level) level.gold = true;
-          if (gold) { floaters.push({ x: Math.max(fx, 90), y: fy - 52, txt: "¡DORADA!", t: 0, size: 22, color: "#ffe066" }); snd.power(); emit("dorada"); }
+          if (gold) { say({ x: Math.max(fx, 90), y: fy - 52, txt: "¡DORADA!", t: 0, size: 22, color: "#ffe066" }); snd.power(); emit("dorada"); }
           else snd.eat();
           if (DISH_IX[c.kind] != null && !dishSeen[c.kind]) {
             dishSeen[c.kind] = 1;
-            floaters.push({ x: Math.max(fx, 90), y: fy - 52, txt: "¡" + COMIDAS.name(DISH_IX[c.kind]).toUpperCase() + "!", t: 0, size: 20, color: "#fff" });
+            say({ x: Math.max(fx, 90), y: fy - 52, txt: "¡" + COMIDAS.name(DISH_IX[c.kind]).toUpperCase() + "!", t: 0, size: 20, color: "#fff" });
           }
           emit("come", 1);
           vibrate(12);
-          burst(fx, fy, BITE_COLORS, 14, 130);
-          if (selectedChar().special && eaten % specialEvery(selectedChar()) === 0) pendingSpecial = true;
+          migas(fx, fy, MIGAS[DISH_IX[c.kind]] || BITE_COLORS);
+          if (selectedChar().special && !raceOn() && eaten % specialEvery(selectedChar()) === 0) pendingSpecial = true;
         }
       }
     }
@@ -2288,6 +2522,7 @@
       skyPal = pal; skyGT = groundTop();
       skyGrad = mainCtx.createLinearGradient(0, 0, 0, skyGT);
       skyGrad.addColorStop(0, rgb(pal.top));
+      skyGrad.addColorStop(0.55, rgb(lerpArr(pal.top, pal.bottom, 0.62)));
       skyGrad.addColorStop(1, rgb(pal.bottom));
     }
     ctx.fillStyle = skyGrad;
@@ -2305,15 +2540,17 @@
       const k = (h - 6) / 14.5, p = arc(k);
       const low = 1 - Math.sin(k * Math.PI);
       const sr = lerp(26, 36, low);
-      const col = lerpArr([255, 238, 150], [255, 140, 70], clamp(low * 1.3, 0, 1));
+      const a = clamp((20.5 - h) / 0.9, 0, 1) * clamp((h - 6) / 0.4, 0, 1); // se va al ponerse, no antes
       if (!lowQ) {
-        const halo = ctx.createRadialGradient(p.x, p.y, sr * 0.5, p.x, p.y, sr * 3);
-        halo.addColorStop(0, rgb(col, 0.45 * (1 - pal.night)));
-        halo.addColorStop(1, rgb(col, 0));
+        const hc = lerpArr([255, 246, 200], [255, 214, 120], low), R = sr * 4.2;
+        const halo = ctx.createRadialGradient(p.x, p.y, sr * 0.9, p.x, p.y, R);
+        halo.addColorStop(0, rgb(hc, 0.55 * a)); halo.addColorStop(0.35, rgb(hc, 0.2 * a)); halo.addColorStop(1, rgb(hc, 0));
         ctx.fillStyle = halo;
-        ctx.fillRect(p.x - sr * 3, p.y - sr * 3, sr * 6, sr * 6);
+        ctx.fillRect(p.x - R, p.y - R, R * 2, R * 2);
       }
-      ctx.fillStyle = rgb(col, clamp(1 - pal.night * 1.2, 0, 1));
+      const disco = ctx.createRadialGradient(p.x - sr * 0.25, p.y - sr * 0.3, sr * 0.1, p.x, p.y, sr);
+      disco.addColorStop(0, rgb([255, 253, 232], a)); disco.addColorStop(1, rgb(lerpArr([255, 232, 130], [255, 206, 104], low), a));
+      ctx.fillStyle = disco;
       ctx.beginPath(); ctx.arc(p.x, p.y, sr, 0, Math.PI * 2); ctx.fill();
     }
     const mh = h < 12 ? h + 24 : h;
@@ -2321,23 +2558,31 @@
       const k = (mh - 19.5) / 11, p = arc(k);
       const a = clamp((pal.night - 0.2) / 0.5, 0, 1);
       ctx.fillStyle = `rgba(250,246,220,${a})`;
-      ctx.beginPath(); ctx.arc(p.x, p.y, 20, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = rgb(pal.top, a);
-      ctx.beginPath(); ctx.arc(p.x + 9, p.y - 5, 17, 0, Math.PI * 2); ctx.fill();
+      // media luna de una sola pieza: arco de fuera y arco de dentro (antes se tapaba con un disco oscuro)
+      ctx.beginPath(); ctx.arc(p.x, p.y, 20, 0.509, 4.76); ctx.arc(p.x + 9, p.y - 5, 17, -2.092, 1.078, true); ctx.closePath(); ctx.fill();
     }
   }
 
   function drawClouds(pal) {
-    for (const c of clouds) {
+    const som = rgb(lerpArr(pal.cloud, pal.top, 0.26), 0.95), med = rgb(pal.cloud, 0.95), luz = rgb(lerpArr(pal.cloud, [255, 255, 255], 0.22), 0.95);
+    for (let i = 0; i < clouds.length; i++) {
+      const c = clouds[i], N = NUBES[i % NUBES.length];
       ctx.save();
       ctx.translate(c.x, c.y);
       ctx.scale(c.s, c.s);
-      ctx.fillStyle = rgb(lerpArr(pal.cloud, pal.top, 0.22), 0.9);
-      cloudShape(0, 6);
-      ctx.fillStyle = rgb(pal.cloud, 0.95);
-      cloudShape(0, 0);
+      ctx.fillStyle = som; nube(N, 0, 6, 1);
+      ctx.fillStyle = med; nube(N, 0, 0, 1);
+      ctx.fillStyle = luz; nube(N, -3, 0, 0.66);
       ctx.restore();
     }
+  }
+  // tres siluetas: [x, y, radio] de cada bola
+  const NUBES = [[[0, 0, 20], [24, -12, 26], [52, -4, 22], [72, 4, 15]], [[0, 2, 15], [20, -6, 21], [44, -14, 27], [70, -2, 19], [90, 6, 12]], [[0, 4, 13], [18, -2, 18], [40, -6, 20], [58, 4, 14]]];
+  function nube(N, dx, dy, k) {
+    ctx.beginPath();
+    for (const [x, y, r] of N) { const yy = y + dy - (1 - k) * r * 0.65; ctx.moveTo(x + dx + r * k, yy); ctx.arc(x + dx, yy, r * k, 0, Math.PI * 2); }
+    if (k === 1) ctx.rect(dx, dy, N[N.length - 1][0], 18);
+    ctx.fill();
   }
   function cloudShape(dx, dy) {
     ctx.beginPath();
@@ -2556,11 +2801,19 @@
     else if (i === 4) { drawMountains(pal); drawBcnFar(pal); drawBcnNear(pal); }
     else { drawMountains(pal); drawCity(pal); drawHouses(pal); }
   }
+  const nieveEn = (c) => weatherOf(c) === "nieve";
   function drawScenery(pal) {
     if (worldOn()) {
       const I = WORLD_INFO; I.W = LW; I.H = LH; I.gt = groundTop(); I.scroll = scroll; I.night = pal.night; I.pal = pal;
+      I.nieva = xmas ? nieveEn : null; I.baja = lowQ;
       MUNDO.draw(ctx, I);
-      if (!lowQ && !calmOn) drawLife(MUNDO.ROUTE[placeTo].life, pal);
+      if (!lowQ && !calmOn) {
+        // al cambiar de país, los adornos del viejo se van y los del nuevo entran con un fundido de 2,5 s
+        const f = placeFrom === placeTo ? 1 : clamp(placeT * 4, 0, 1);
+        lifeC = f < 0.5 ? placeFrom : placeTo; lifeK = Math.abs(f * 2 - 1);
+        drawLife(MUNDO.ROUTE[lifeC].life, pal);
+        lifeK = 1; lifeC = -1;
+      }
       return;
     }
     if (state === STATE.START) { drawPlace(0, pal); if (!lowQ && !calmOn) drawLife(0, pal); return; }
@@ -2583,12 +2836,15 @@
     const w = Math.sin(ph) * 4;
     ctx.beginPath(); ctx.moveTo(x - 7 * s, y - w * s); ctx.quadraticCurveTo(x - 3 * s, y - 3 * s, x, y); ctx.quadraticCurveTo(x + 3 * s, y - 3 * s, x + 7 * s, y - w * s); ctx.stroke();
   }
+  // aves de cada país (índice en FLY de calle.js): 0 guacamayas, 1 gaviotas, 2 águila, 3 golondrinas, 4 cotorras verdes
+  const AVE = { ve: 0, co: 0, pa: 0, hn: 0, us: 2, in: 4, es: 4, gr: 1, do: 1 };
+  let lifeK = 1, lifeC = -1;
   function drawLife(i, pal) {
-    const gt = groundTop(), day = clamp(1 - pal.night * 1.4, 0, 1), t = worldT;
+    const gt = groundTop(), day = clamp(1 - pal.night * 1.4, 0, 1) * lifeK, t = worldT, ave = lifeC < 0 ? i : AVE[MUNDO.ROUTE[lifeC].id] != null ? AVE[MUNDO.ROUTE[lifeC].id] : 3;
     // bandada de pájaros que cruza de vez en cuando (de día)
     if (day > 0.05 && window.ElsPanetsCalle) {
       const I = STREET_INFO; I.W = LW; I.t = worldT; I.night = pal.night; I.day = day * 0.95; I.tint = nightTint;
-      window.ElsPanetsCalle.cielo(ctx, i, I);
+      window.ElsPanetsCalle.cielo(ctx, ave, I);
     } else if (day > 0.05) {
       ctx.globalAlpha = day * 0.8;
       ctx.strokeStyle = i === 1 || i === 4 ? "#ffffff" : "#3a3a48"; ctx.lineWidth = 1.8; ctx.lineCap = "round";
@@ -2606,12 +2862,6 @@
       ctx.fillStyle = "#ffd23f"; ctx.beginPath(); ctx.ellipse(gx, gy, 6, 18, 0, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = "#8a5a2b"; ctx.fillRect(gx - 6, gy + 25, 12, 8);
       ctx.globalAlpha = 1;
-    } else if (i === 1) {
-      // playa: un velero en el horizonte
-      const hz = gt - 170, span = LW + 160, sx = ((t * 7) % span) - 60, sy = hz + 6;
-      ctx.fillStyle = "#5a3a20"; ctx.beginPath(); ctx.moveTo(sx - 14, sy); ctx.lineTo(sx + 14, sy); ctx.lineTo(sx + 9, sy + 6); ctx.lineTo(sx - 9, sy + 6); ctx.closePath(); ctx.fill();
-      ctx.fillStyle = "#fffaf0"; ctx.beginPath(); ctx.moveTo(sx, sy - 26); ctx.lineTo(sx, sy - 2); ctx.lineTo(sx + 13, sy - 2); ctx.closePath(); ctx.fill();
-      ctx.fillStyle = "#e5533d"; ctx.beginPath(); ctx.moveTo(sx - 2, sy - 20); ctx.lineTo(sx - 2, sy - 2); ctx.lineTo(sx - 11, sy - 2); ctx.closePath(); ctx.fill();
     } else if (i === 2) {
       // montaña: nieve que cae despacio
       ctx.fillStyle = "rgba(255,255,255,0.85)";
@@ -2622,21 +2872,31 @@
     } else if (i === 4) {
       // Barcelona: el teleférico de Montjuïc cruza muy despacio
       const y0 = gt - 300, y1 = gt - 230, cxp = ((t * 6) % (LW + 120)) - 60, k = clamp(cxp / LW, 0, 1), cy = lerp(y0, y1, k);
+      ctx.globalAlpha = lifeK;
       ctx.strokeStyle = "rgba(40,40,50,0.55)"; ctx.lineWidth = 1;
       ctx.beginPath(); ctx.moveTo(0, y0 - 6); ctx.lineTo(LW, y1 - 6); ctx.stroke();
       ctx.fillStyle = nightTint("#d63a32", pal.night); ctx.strokeStyle = "#3b2414";
       ctx.beginPath(); ctx.moveTo(cxp, cy - 6); ctx.lineTo(cxp, cy); ctx.stroke();
       roundRect(cxp - 8, cy, 16, 12, 3); ctx.fill(); ctx.stroke();
       ctx.fillStyle = pal.night > 0.4 ? "#ffd27a" : "#cfe8f5"; ctx.fillRect(cxp - 5, cy + 3, 10, 4);
+      ctx.globalAlpha = 1;
     } else if (i === 3 && day > 0.05) {
       // pueblo blanco: mariposas por encima de los tejados
+      ctx.globalAlpha = day;
       for (const b of BUTTERFLIES) {
         const x = LW * 0.5 + Math.sin(t * 0.35 + b.p) * LW * 0.42, y = gt - 110 + Math.sin(t * 0.9 + b.p * 2) * 18;
-        const w = 0.35 + Math.abs(Math.sin(t * 9 + b.p)) * 0.65;
-        ctx.fillStyle = b.c; ctx.strokeStyle = "#3b2414"; ctx.lineWidth = 0.8;
-        for (const sd of NUMS_1) { ctx.beginPath(); ctx.ellipse(x + sd * 3.5 * w, y, 4 * w, 3.2, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
-        ctx.fillStyle = "#3b2414"; ctx.fillRect(x - 0.6, y - 3, 1.2, 6);
+        const w = 0.45 + Math.abs(Math.sin(t * 5 + b.p)) * 0.55;
+        // las cuatro alas de una vez: contorno debajo y color encima
+        ctx.beginPath();
+        for (const sd of NUMS_1) {
+          const u = x + sd * 4 * w, l = x + sd * 2.8 * w;
+          ctx.moveTo(u, y - 2); ctx.ellipse(u, y - 2, 4 * w, 3.6, sd * 0.5, 0, Math.PI * 2);
+          ctx.moveTo(l, y + 2.6); ctx.ellipse(l, y + 2.6, 2.6 * w, 2.4, 0, 0, Math.PI * 2);
+        }
+        ctx.strokeStyle = "#3b2414"; ctx.lineWidth = 1.8; ctx.stroke(); ctx.fillStyle = b.c; ctx.fill();
+        ctx.fillStyle = "#3b2414"; ctx.beginPath(); ctx.ellipse(x, y + 0.4, 0.9, 4, 0, 0, Math.PI * 2); ctx.fill();
       }
+      ctx.globalAlpha = 1;
     }
   }
 
@@ -2899,17 +3159,30 @@
     clipOld(); drawGroundOf(pal, groundOf(placeFrom)); ctx.restore();
     copyWipe(false);
   }
+  const MATAS = [[14, 5], [71, 4], [103, 6], [160, 4], [205, 5]];
   function drawGroundOf(pal, G) {
-    const y = groundTop(), n = pal.night;
+    const y = groundTop(), n = pal.night, mar = G.t === 1 || G === PLACES[1];
+    // en Navidad solo nieva el suelo donde también cae nieve (no en Egipto con arena, ni en Japón con pétalos)
+    const nevado = xmas && (G.i == null || weatherOf(G.i) === "nieve");
     // césped (por Navidad, nevado, con montoncitos que van con el suelo)
-    ctx.fillStyle = nightTint(xmas ? "#f3f7fc" : G.grass, n);
+    ctx.fillStyle = nightTint(nevado ? "#f3f7fc" : G.grass, n);
     ctx.fillRect(0, y, LW, 10);
-    ctx.fillStyle = nightTint(xmas ? "#cfdcea" : G.grass2, n);
+    ctx.fillStyle = nightTint(nevado ? "#cfdcea" : G.grass2, n);
     ctx.fillRect(0, y + 8, LW, 3);
-    if (xmas) {
+    if (nevado) {
       ctx.fillStyle = nightTint("#f3f7fc", n);
       ctx.beginPath();
       for (let x = -(scroll % 30) - 15; x < LW + 30; x += 30) { ctx.moveTo(x + 16, y + 2); ctx.ellipse(x, y + 2, 16, 4, 0, 0, Math.PI * 2); }
+      ctx.fill();
+    } else if (!mar) {
+      // matas de hierba, casi del mismo verde (no parpadean al pasar)
+      ctx.fillStyle = nightTint(mixHex(G.grass, G.grass2, 0.55), n);
+      ctx.beginPath();
+      for (let x = -(scroll % 236); x < LW + 20; x += 236) for (const [dx, h] of MATAS) {
+        const a = x + dx;
+        ctx.moveTo(a - 5, y + 9); ctx.quadraticCurveTo(a - 4, y + 9 - h, a - 2.5, y + 7 - h); ctx.quadraticCurveTo(a - 1.5, y + 7, a, y + 5 - h);
+        ctx.quadraticCurveTo(a + 1.5, y + 7, a + 3.5, y + 8 - h); ctx.quadraticCurveTo(a + 4, y + 8, a + 5, y + 9);
+      }
       ctx.fill();
     }
     // acera de baldosas (juntas suaves, poco contraste: no marea)
@@ -2934,8 +3207,17 @@
     ctx.fillRect(0, y + 45, LW, 7);
     ctx.fillStyle = nightTint(G.road, n);
     ctx.fillRect(0, y + 52, LW, LH - y - 52);
-    ctx.fillStyle = "rgba(0,0,0,0.15)";
-    ctx.fillRect(0, y + 52, LW, 4);
+    // volumen, todo en franjas continuas: no hay nada que parpadee al correr
+    let g = ctx.createLinearGradient(0, y + 11, 0, y + 45);
+    g.addColorStop(0, "rgba(40,26,12,0.20)"); g.addColorStop(0.22, "rgba(40,26,12,0)"); g.addColorStop(1, "rgba(255,255,255,0.10)");
+    ctx.fillStyle = g; ctx.fillRect(0, y + 11, LW, 34);                                   // sombra del césped en la acera
+    ctx.fillStyle = "rgba(255,255,255,0.35)"; ctx.fillRect(0, y + 45, LW, 1.6);           // canto claro del bordillo
+    ctx.fillStyle = "rgba(0,0,0,0.12)"; ctx.fillRect(0, y + 49.5, LW, 2.5);
+    g = ctx.createLinearGradient(0, y + 52, 0, LH);
+    if (mar) { g.addColorStop(0, "rgba(255,255,255,0.28)"); g.addColorStop(0.35, "rgba(255,255,255,0)"); g.addColorStop(1, "rgba(0,20,60,0.22)"); }
+    else { g.addColorStop(0, "rgba(0,0,0,0.18)"); g.addColorStop(0.3, "rgba(255,255,255,0.05)"); g.addColorStop(1, "rgba(0,0,0,0.12)"); }
+    ctx.fillStyle = g; ctx.fillRect(0, y + 52, LW, LH - y - 52);
+    if (!mar) { ctx.globalAlpha = 0.42; ctx.fillStyle = nightTint(mixHex(G.road, "#f2ead2", 0.55), n); ctx.fillRect(0, y + 57, LW, 1.8); ctx.globalAlpha = 1; } // línea del arcén, seguida
     // 22/11/2026: coches, gente y animales (calle.js)
     if (!lowQ && !calmOn && window.ElsPanetsCalle) {
       const I = STREET_INFO; I.gt = y; I.W = LW; I.scroll = scroll; I.t = streetT; I.night = n; I.tint = nightTint;
@@ -2980,8 +3262,14 @@
     // de noche se oscurecen con el resto
     if (n > 0.05) {
       ctx.fillStyle = `rgba(20,26,62,${n * 0.5})`;
-      ctx.fillRect(x - CAP_OUT - 1, -4, COL_W + CAP_OUT * 2 + 2, top + 2);
-      ctx.fillRect(x - CAP_OUT - 1, bot - 1, COL_W + CAP_OUT * 2 + 2, gt - bot + 3);
+      // solo la silueta: tronco, anillo y pinchos arriba; fuste y capitel abajo
+      const sw = (COL_W + CAP_OUT * 2) / 6, y1 = top - CAP_H;
+      ctx.beginPath();
+      ctx.rect(x - 1, -4, COL_W + 2, y1 + 4); ctx.rect(x - CAP_OUT, y1, COL_W + CAP_OUT * 2, 8);
+      for (let i = 0; i < 6; i++) { const px = x - CAP_OUT + i * sw; ctx.moveTo(px, y1 + 8); ctx.lineTo(px + sw / 2, top); ctx.lineTo(px + sw, y1 + 8); }
+      ctx.rect(x - 1, bot + CAP_H, COL_W + 2, gt - bot - CAP_H + 2);
+      ctx.fill();
+      roundRect(x - CAP_OUT - 1, bot - 1, COL_W + CAP_OUT * 2 + 2, CAP_H + 1, 9); ctx.fill();
     }
     if (xmas) drawXmasLights(x, top, bot, gt, n);
   }
@@ -3151,6 +3439,7 @@
       const T = WTYPES[kind];
       let base = T.a;
       if (T.day) base *= day;
+      if (w === 2 && from !== to) base *= clamp(placeT * 1.4 - 0.4, 0, 1); // el tiempo nuevo espera a que se vaya la ciudad vieja
       if (base < 0.03) continue;
       if (T.haze) drawHaze(1 - pal.night * 0.7, gt);
       wxDraw(T, lowQ ? T.low : T.n, base, pal.night * (kind === "nieve" ? 0.5 : 0.6), t, gt);
@@ -5101,7 +5390,8 @@
       for (let i = 0; i < 4; i++) { const sx = -13 + i * 5.5, by = bodyTop(sx); tri(sx - 3, by + 2.5, sx - 0.5, by - 6, sx + 3, by + 2.5); ctx.fill(); ink(1.3); }
     }
     // cuerpo y barriga
-    ctx.fillStyle = C1;
+    const vol = (x, y, r) => { const g = ctx.createRadialGradient(x - r * 0.25, y - r * 0.5, r * 0.15, x, y, r * 1.15); g.addColorStop(0, lighten(C1, 0.22)); g.addColorStop(0.55, C1); g.addColorStop(1, darken(C1, 0.18)); return g; };
+    ctx.fillStyle = vol(-2, 3, 15);
     ctx.beginPath(); ctx.ellipse(-2, 3, 15, 10.5, -0.05, 0, Math.PI * 2); ctx.fill(); ink();
     if (coat) coatPatches(true);
     ctx.fillStyle = C2;
@@ -5127,7 +5417,7 @@
     }
     ears(S.ear);
     // cabeza
-    ctx.fillStyle = C1;
+    ctx.fillStyle = vol(hx, hy, HR);
     ctx.beginPath(); ctx.arc(hx, hy, HR, 0, Math.PI * 2); ctx.fill(); ink();
     if (coat) coatPatches(false);
     if (STRIPE) {
@@ -5746,24 +6036,30 @@
     ctx.restore();
   }
 
-  let dailyShown = false;
+  let dailyShown = "";
+  // letra que se encoge lo justo para caber en un ancho
+  function fitSize(t, size, max) { ctx.font = size + "px " + FONT; return Math.min(size, (size * max) / Math.max(1, ctx.measureText(t).width)); }
+  // el regalo del día, arriba en medio, mientras no se haya cogido
+  const giftReady = () => best > 0 && !dailyState().claimed;
+  function openGift() { if (window.ElsPanetsUI && window.ElsPanetsUI.openDaily) window.ElsPanetsUI.openDaily(); }
   function drawStart() {
     if (viewIndex >= shownCount()) viewChar(0); // lo denegaron mientras lo mirabas
     const u = ui();
     const def = CHARACTERS[viewIndex], open = charUnlocked(viewIndex);
     const cst = def.custom ? customState() : null; // tu personaje: libre (sin hacer) o aprobado (hecho)
     if (!fontReady) return;
-    title(LH * 0.12);
+    title(u.titleY);
     // la historia del personaje que se mira
     const story = def.custom ? (cst === "aprobado" ? "Tu personaje, hecho por ti." : "Hazte tu propio personaje.") : def.story;
     // personaje que se mira, en grande y con su ropa (bloqueado: apagado y con candado).
     // Con un gorro alto baja un poco y la frase de arriba se pinta encima (16/11/2026).
+    const small = u.charY - u.titleY < 125 ? 0.82 : 1; // pantalla corta: sitio para la frase
     const look = open ? worn(def) : dressed(def), tall = look.hat && !OLD_HATS.includes(look.hat.type) ? 8 : 0;
     ctx.globalAlpha = open ? 1 : def.custom ? (cst === "libre" ? 0.25 : 0.6) : 0.35;
-    if (def.premium) drawChar(look, player.x, player.y + 14, 0, player.flap, 1.32);
-    else drawChar(look, player.x, player.y + tall, 0, player.flap, 1.6);
+    if (def.premium) drawChar(look, player.x, player.y + 14, 0, player.flap, 1.32 * small);
+    else drawChar(look, player.x, player.y + tall + (small < 1 ? 8 : 0), 0, player.flap, 1.6 * small);
     ctx.globalAlpha = 1;
-    text(story || "¡Vuela y cómete las empanadillas!", LW / 2, LH * 0.12 + 48, story ? 17 : 19, "#fff", "#3b2414", 5);
+    text(story || "¡Vuela y cómete las empanadillas!", LW / 2, u.titleY + 48, fitSize(story || "¡Vuela y cómete las empanadillas!", story ? 17 : 19, 384), "#fff", "#3b2414", 5);
     if (cst === "libre") text("+", player.x, player.y - 4, 54, "#ffd23f", "#5a2a06", 8);
     else if (!open && !def.custom) drawLock(player.x, player.y - 6, 1.6);
     roundIcon(u.prev, chevLeft);
@@ -5796,10 +6092,10 @@
     button(u.hist, "HISTORIA  ★ " + totalStars() + "/" + WORLDS.length * LEVELS_PER_WORLD * 3, false, 18);
     // tres botones grandes: personajes, tienda y misiones (17/11/2026)
     menuButton(u.mPers, "PERSONAJES", () => drawCharIcon(selectedChar()), 0);
-    menuButton(u.mShop, "TIENDA", () => drawGift(0, 0, 1.25), hucha >= BOX_COST && !boxComplete() ? "!" : 0, hucha);
+    menuButton(u.mShop, "TIENDA", () => drawGift(0, 0, 1.25), shopNews() ? "!" : 0, hucha);
     const pend = window.ElsPanetsProgreso ? window.ElsPanetsProgreso.pending() : 0;
     menuButton(u.mMis, "MISIONES", () => { ctx.scale(1.15, 1.15); iconMissions(); }, pend ? String(pend) : 0);
-    menuButton(u.mRetos, "RETOS", iconVersus, 0);
+    menuButton(u.mRetos, "CARRERAS", iconRace, 0);
     // mejor puntuación
     const by = u.mPers.y + u.mPers.h + 36;
     ctx.fillStyle = "rgba(40,24,12,0.55)";
@@ -5807,25 +6103,29 @@
     ctx.save(); ctx.translate(LW / 2 - 76, by + 1); ctx.scale(0.8, 0.8); iconTrophy(); ctx.restore();
     text("MEJOR: " + best, LW / 2 + 8, by + 1, 20, "#fff");
     // el premio diario sale solo, una vez, al entrar
-    if (!dailyShown && worldT > 1.2) {
-      dailyShown = true;
-      if (!dailyState().claimed && window.ElsPanetsUI && window.ElsPanetsUI.openDaily && !window.ElsPanetsUI.isOpen()) window.ElsPanetsUI.openDaily();
+    if (giftReady()) {
+      roundIcon(u.regalo, () => drawGift(0, 1, 0.62));
+      if (dailyShown !== todayKey() && worldT > 1.2 && stateT > 0.6 && window.ElsPanetsUI && !window.ElsPanetsUI.isOpen()) { dailyShown = todayKey(); openGift(); }
     }
-    if (recordHolder && by + 36 < groundTop()) text("Récord de " + recordHolder, LW / 2, by + 32, 15, "#fff", "#3b2414", 4);
   }
 
   // botón grande del inicio: tarjeta clara con su dibujo, su nombre y, si hace falta, un aviso
+  // el aviso de la tienda: solo hasta que se entra (y otra vez cuando se vuelve a juntar para una caja)
+  const SHOP_SEEN = "elsPanetsTiendaVista";
+  let shopSeen = store.get(SHOP_SEEN, "") === "1";
+  function seeShop(v) { if (shopSeen !== v) { shopSeen = v; store.set(SHOP_SEEN, v ? "1" : "0"); } }
+  function shopNews() { if (hucha < BOX_COST) { seeShop(false); return false; } return !shopSeen && !boxComplete(); }
   function menuButton(b, label, icon, badge, coins) {
     ctx.fillStyle = "rgba(0,0,0,0.22)"; roundRect(b.x, b.y + 5, b.w, b.h, 18); ctx.fill();
     const g = ctx.createLinearGradient(0, b.y, 0, b.y + b.h);
     g.addColorStop(0, "#fffaf0"); g.addColorStop(1, "#f3e3c3");
     ctx.fillStyle = g; roundRect(b.x, b.y, b.w, b.h, 18); ctx.fill();
     ctx.strokeStyle = "#3b2414"; ctx.lineWidth = 3; ctx.stroke();
-    ctx.save(); ctx.translate(b.x + b.w / 2, b.y + 32); icon(); ctx.restore();
-    text(label, b.x + b.w / 2, b.y + b.h - 13, b.w < 100 ? 12.5 : 15, "#3b2414");
+    ctx.save(); ctx.translate(b.x + b.w / 2 - (coins != null ? 16 : 0), b.y + 32); icon(); ctx.restore();
+    text(label, b.x + b.w / 2, b.y + b.h - 13, fitSize(label, b.w < 100 ? 14 : 15, b.w - 14), "#3b2414");
     if (coins != null) {
       ctx.fillStyle = "rgba(40,24,12,0.7)"; roundRect(b.x + b.w - 50, b.y + 6, 44, 18, 9); ctx.fill();
-      text(String(coins), b.x + b.w - 28, b.y + 16, 12, "#ffe7a3");
+      text(String(coins), b.x + b.w - 28, b.y + 16, fitSize(String(coins), 13, 38), "#ffe7a3");
     }
     if (badge) {
       ctx.fillStyle = "#d63a32"; ctx.beginPath(); ctx.arc(b.x + b.w - 6, b.y + 4, 10, 0, Math.PI * 2); ctx.fill();
@@ -5834,6 +6134,20 @@
     }
   }
   // icono de retos: dos espadas cruzadas con «VS»
+  function iconClose() {
+    ctx.strokeStyle = OL; ctx.lineWidth = 3.4; ctx.lineCap = "round";
+    ctx.beginPath(); ctx.moveTo(-5, -5); ctx.lineTo(5, 5); ctx.moveTo(5, -5); ctx.lineTo(-5, 5); ctx.stroke();
+  }
+  // bandera de cuadros, para las carreras
+  function iconRace() {
+    ctx.save(); ctx.rotate(-0.12);
+    ctx.strokeStyle = OL; ctx.lineWidth = 3.4; ctx.lineCap = "round";
+    ctx.beginPath(); ctx.moveTo(-16, -19); ctx.lineTo(-16, 21); ctx.stroke();
+    const w = 8, h = 7;
+    for (let r = 0; r < 3; r++) for (let c = 0; c < 4; c++) { ctx.fillStyle = (r + c) % 2 ? "#fff" : "#2a1c14"; ctx.fillRect(-14 + c * w, -19 + r * h, w + 0.4, h + 0.4); }
+    ctx.lineWidth = 2; ctx.strokeRect(-14, -19, w * 4, h * 3);
+    ctx.restore();
+  }
   function iconVersus() {
     ctx.save();
     for (const sd of [-1, 1]) {
@@ -5926,9 +6240,11 @@
 
   function drawReady() {
     if (tutStep >= 0) { drawTutorial(); return; }
-    drawScoreHud();
-    text("¡PREPÁRATE!", LW / 2, LH * 0.22, 46, "#ffd23f", "#5a2a06", 10);
-    text("Toca la pantalla para volar", LW / 2, LH * 0.22 + 44, 20, "#fff", "#3b2414", 5);
+    lowered(drawScoreHud);
+    const ry = Math.max(LH * 0.22, 180 + topPad);
+    text("¡PREPÁRATE!", LW / 2, ry, 46, "#ffd23f", "#5a2a06", 10);
+    // en una pantalla corta la frase caería encima del personaje: va debajo de la comida
+    text("Toca la pantalla para volar", LW / 2, ry + 58 > LH * 0.42 - 45 ? LH * 0.62 + 88 : ry + 43, 20, "#fff", "#3b2414", 5);
     // aviso de toque: dedo con ondas suaves
     const x = LW / 2 + 70, y = LH * 0.46, t = (worldT % 1.2) / 1.2;
     ctx.strokeStyle = `rgba(255,255,255,${0.8 * (1 - t)})`;
@@ -5965,7 +6281,7 @@
     if (combo >= 5) text("RACHA " + combo, LW / 2 + 116, 128, 16, "#ffe066", "#3b2414", 4);
     // 21/11/2026: cuánto falta para el siguiente lugar (cada 40 puntos)
     if (!level && state !== STATE.READY) {
-      const k = (score % PLACE_EVERY) / PLACE_EVERY;
+      const k = legK();
       ctx.fillStyle = "rgba(40,24,12,0.4)"; roundRect(LW / 2 - 60, 146, 120, 5, 2.5); ctx.fill();
       ctx.fillStyle = "rgba(255,231,163,0.9)"; roundRect(LW / 2 - 60, 146, Math.max(5, 120 * k), 5, 2.5); ctx.fill();
     }
@@ -5988,8 +6304,8 @@
       ctx.strokeStyle = "#cdbb9c"; ctx.lineWidth = 3;
       ctx.beginPath(); ctx.arc(0, 0, 36, 0, Math.PI * 2); ctx.stroke();
       ctx.setLineDash([]);
-      text("Llega", 0, -7, 14, "#b19c7c");
-      text("a 10", 0, 11, 14, "#b19c7c");
+      text("Llega", 0, -7, 14, "#78633e");
+      text("a 10", 0, 11, 14, "#78633e");
       ctx.restore();
       return;
     }
@@ -6062,7 +6378,7 @@
     const ok = [R.win, R.win && R.foodOk, R.win && R.specOk];
     R.goals.forEach((g, i) => {
       const y = c.y + 124 + i * 28;
-      text(ok[i] ? "✓" : "✗", c.x + 26, y, 18, ok[i] ? "#2fa64a" : "#c0392b");
+      text(ok[i] ? "✓" : "✗", c.x + 26, y, 18, ok[i] ? "#1f7d36" : "#c0392b");
       text(g, c.x + 44, y, 15, "#3b2414", null, 0, "left");
     });
     if (R.reward) text("+" + R.reward + " panets en tu hucha", LW / 2, c.y + c.h - 16, 16, "#b45309");
@@ -6082,6 +6398,7 @@
   }
 
   function drawOver() {
+    if (raceOn()) { text("¡META!", LW / 2, LH * 0.3, 64, "#ffd23f", "#5a2a06", 12); return; }
     if (levelResult) { drawLevelOver(); return; }
     const u = ui(), t = stateT;
     const slide = (1 - easeOut(t / 0.45)) * (LH * 0.6);
@@ -6114,23 +6431,26 @@
     ctx.fillStyle = "#f3e6cf";
     roundRect(c.x + 20, c.y + 186, c.w - 40, 38, 14); ctx.fill();
     drawFood(counterFood(), c.x + 52, c.y + 202, 0, 0.75);
-    text((counterFood() === "jamon" || counterFood() === "pescado" ? "Comida: " : "Empanadillas: ") + eaten + "   ·   hucha " + hucha, c.x + 74, c.y + 206, 18, "#3b2414", null, 0, "left");
+    const food = (counterFood() === "jamon" || counterFood() === "pescado" ? "Comida: " : "Empanadillas: ") + eaten + "   ·   hucha " + hucha;
+    text(food, c.x + 74, c.y + 206, fitSize(food, 18, 216), "#3b2414", null, 0, "left");
 
     const ready = worldT >= pressLockUntil;
     ctx.globalAlpha = ready ? 1 : 0.6;
     button(u.again, "OTRA VEZ", true);
     button(u.home, "INICIO", false);
-    if (runMode !== "turnos" && runMode !== "directo") button(u.share, "RETAR A UN AMIGO", false, 18);
+    if (runMode !== "turnos") button(u.share, "RETAR A UN AMIGO", false, 18);
     ctx.globalAlpha = 1;
     // «¡casi!» y el ranking de los amigos
     let my = u.again.y + (runMode !== "turnos" ? 146 : 90);
     ctx.globalAlpha = clamp((t - 1) / 0.4, 0, 1);
     for (const m of overMsgs) {
-      ctx.font = "16px " + FONT;
+      const fs = fitSize(m.txt, 16, LW - 46);
+      ctx.font = fs + "px " + FONT;
       const w = Math.min(LW - 16, ctx.measureText(m.txt).width + 30), hh = m.bar != null ? 42 : 28;
+      if (my + hh - 14 > LH - 8) break; // lo que no cabe en una pantalla corta, no se pinta a medias
       ctx.fillStyle = "rgba(40,24,12,0.6)";
       roundRect(LW / 2 - w / 2, my - 14, w, hh, 14); ctx.fill();
-      text(m.txt, LW / 2, my + 1, 16, m.color || "#fff");
+      text(m.txt, LW / 2, my + 1, fs, m.color || "#fff");
       // 21/11/2026: cuánto falta, en una barra (tu récord hacia la meta)
       if (m.bar != null) {
         const bw = Math.min(w - 40, 240), bx = LW / 2 - bw / 2;
@@ -6140,7 +6460,6 @@
       my += hh + 6;
     }
     ctx.globalAlpha = 1;
-    if (recordHolder) text("Récord de " + recordHolder, LW / 2, my + 2, 15, "#fff", "#3b2414", 4);
     ctx.restore();
   }
 
@@ -6154,6 +6473,43 @@
     roundIcon(u.gear, iconGear);
   }
   // 21/11/2026: sombra en el suelo, más pequeña y clara cuanto más alto vuela
+  // sombra de cada pilar sobre el césped y la acera, hacia la derecha
+  function drawPillarShadows(pal) {
+    if (!cols.length) return;
+    const y = groundTop();
+    ctx.fillStyle = "rgba(30,20,10," + (0.22 * (1 - pal.night * 0.6)).toFixed(3) + ")";
+    ctx.beginPath();
+    for (const c of cols) { ctx.moveTo(c.x - 4, y + 1); ctx.lineTo(c.x + COL_W + 4, y + 1); ctx.lineTo(c.x + COL_W + 22, y + 26); ctx.lineTo(c.x + 16, y + 26); ctx.closePath(); }
+    ctx.fill();
+  }
+  // al amanecer y al atardecer, un velo cálido sobre las casas y el suelo (sube y baja con la hora)
+  function drawGoldenHour(pal) {
+    const w = Math.max(0, 1 - Math.abs(pal.hour - 19) / 1.6, 1 - Math.abs(pal.hour - 6.8) / 1.1);
+    if (w <= 0.02 || lowQ) return;
+    const y = groundTop() - 210, g = ctx.createLinearGradient(0, y, 0, LH);
+    g.addColorStop(0, "rgba(255,140,70,0)"); g.addColorStop(0.45, "rgba(255,132,66," + 0.13 * w + ")"); g.addColorStop(1, "rgba(200,80,70," + 0.13 * w + ")");
+    ctx.fillStyle = g; ctx.fillRect(0, y, LW, LH - y);
+  }
+  // farolas cada dos columnas, detrás de los pilares; se encienden poco a poco y su luz está quieta
+  function drawLamps(pal) {
+    const gt = groundTop(), n = pal.night, a = clamp((n - 0.25) / 0.35, 0, 1), e = worldOn() ? MUNDO.groundEdge(scroll) : null;
+    for (let x = 118 - (scroll % 472); x < LW + 30; x += 472) {
+      if (x < -50) continue;
+      const G = groundOf(e != null && x < e ? placeFrom : placeTo);
+      if (G.t === 1 || G === PLACES[1] || G === PLACES[2]) continue; // ni en la playa ni en la montaña
+      if (a > 0) {
+        const g = ctx.createRadialGradient(x + 13, gt - 62, 2, x + 13, gt - 62, 40);
+        g.addColorStop(0, "rgba(255,214,130," + 0.5 * a + ")"); g.addColorStop(1, "rgba(255,214,130,0)");
+        ctx.fillStyle = g; ctx.fillRect(x - 27, gt - 102, 80, 80);
+      }
+      const hierro = nightTint("#3f4650", n);
+      ctx.strokeStyle = hierro; ctx.lineWidth = 2.6; ctx.lineCap = "round";
+      ctx.beginPath(); ctx.moveTo(x, gt + 1); ctx.lineTo(x, gt - 62); ctx.quadraticCurveTo(x, gt - 71, x + 12, gt - 70); ctx.stroke(); ctx.lineCap = "butt";
+      ctx.fillStyle = hierro; ctx.fillRect(x - 3, gt - 4, 6, 5);
+      ctx.fillStyle = rgb(lerpArr([232, 236, 238], [255, 226, 150], a)); ctx.beginPath(); ctx.ellipse(x + 13, gt - 66, 5, 4, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = nightTint("#3b2414", n); ctx.lineWidth = 1.2; ctx.stroke();
+    }
+  }
   function drawPlayerShadow() {
     const gt = groundTop(), h = clamp((gt - player.y) / (gt * 0.8), 0, 1);
     ctx.fillStyle = "rgba(30,20,10," + (0.2 * (1 - h * 0.7)).toFixed(3) + ")";
@@ -6167,7 +6523,7 @@
     ctx.fillRect(0, 0, LW, LH);
     text("¿SEGUIR?", LW / 2, LH * 0.27, 54, "#ffd23f", "#5a2a06", 10);
     text("Una vez por partida", LW / 2, LH * 0.27 + 46, 19, "#fff", "#2a1c14", 5);
-    ctx.globalAlpha = stateT > 0.6 ? 1 : 0.55;
+    ctx.globalAlpha = stateT > 0.9 ? 1 : 0.55;
     button(u.segYes, "", true);
     // «SEGUIR» a la izquierda y el precio a la derecha, sin pisarse
     const b = u.segYes;
@@ -6181,7 +6537,7 @@
     roundRect(b.x + 10, b.y + b.h + 10, Math.max(8, (b.w - 20) * left), 8, 4); ctx.fill();
     button(u.segNo, "NO, GRACIAS", false, 18);
     ctx.globalAlpha = 1;
-    text("Te quedan " + (eaten - START_EATEN) + " de esta partida", LW / 2, u.segNo.y + u.segNo.h + 30, 16, "#fff", "#2a1c14", 4);
+    text("Tienes " + (eaten - START_EATEN) + (counterFood() === "jamon" || counterFood() === "pescado" ? " bocados" : " empanadillas") + " de esta partida", LW / 2, u.segNo.y + u.segNo.h + 30, 16, "#fff", "#2a1c14", 4);
   }
   // cuenta «3, 2, 1» al volver de la pausa: cada número entra y se va con un fundido
   function drawCount() {
@@ -6207,6 +6563,7 @@
     if (!lowQ) drawClouds(pal);
     drawScenery(pal);
     if (worldOn()) drawWeather(pal); else if (xmas) drawXmasSnow(pal);
+    if (!lowQ && !calmOn) drawLamps(pal);
     for (let i = 0; i < cols.length; i++) drawColumn(cols[i], pal.night);
     for (let i = 0; i < cols.length; i++) {
       const c = cols[i];
@@ -6220,12 +6577,24 @@
       drawFood(b.kind, bp.x, bp.y + Math.sin(worldT * 3 + b.ph) * 3, 0, 0.62, true);
     }
     drawGround(pal);
+    drawPillarShadows(pal);
     if (state !== STATE.START) drawPlayerShadow();
+    drawGoldenHour(pal);
 
     for (const pt of particles) {
       ctx.globalAlpha = clamp(pt.life / 0.5, 0, 1);
-      ctx.fillStyle = pt.color;
-      ctx.beginPath(); ctx.arc(pt.x, pt.y, pt.r, 0, Math.PI * 2); ctx.fill();
+      if (pt.aro) {
+        const k = clamp(1 - pt.life / pt.max, 0, 1);
+        ctx.globalAlpha = (1 - k) * 0.5; ctx.strokeStyle = pt.color; ctx.lineWidth = 5 * (1 - k) + 1;
+        ctx.beginPath(); ctx.arc(pt.x, pt.y, pt.r + 24 * (1 - (1 - k) * (1 - k)), 0, Math.PI * 2); ctx.stroke();
+        continue;
+      }
+      ctx.fillStyle = pt.color; ctx.beginPath();
+      if (pt.w) { // miga: un trocito de cuatro lados con su contorno
+        const c = Math.cos(pt.a) * pt.r, s = Math.sin(pt.a) * pt.r;
+        ctx.moveTo(pt.x - c, pt.y - s); ctx.lineTo(pt.x + s * 0.8, pt.y - c * 0.8); ctx.lineTo(pt.x + c, pt.y + s); ctx.lineTo(pt.x - s * 0.8, pt.y + c * 0.8); ctx.closePath();
+        ctx.fill(); ctx.strokeStyle = OL; ctx.lineWidth = 0.9; ctx.stroke();
+      } else { ctx.arc(pt.x, pt.y, pt.r, 0, Math.PI * 2); ctx.fill(); }
     }
     ctx.globalAlpha = 1;
 
@@ -6243,18 +6612,18 @@
     }
     if (photoPending) takePhoto();
     for (const f of floaters) {
-      ctx.globalAlpha = 1 - f.t / 0.9;
+      ctx.globalAlpha = clamp(1 - f.t / 0.9, 0, 1);
       text(f.txt, f.x, f.y - f.t * 40, f.size || 26, f.color || "#ffd23f", "#5a2a06", 6);
     }
     ctx.globalAlpha = 1;
 
     if (state === STATE.START) drawStart();
-    else if (state === STATE.READY) { if (runMode === "directo") drawLiveReady(); else drawReady(); }
-    else if (state === STATE.PLAY || state === STATE.DYING) { drawScoreHud(); drawPowerHud(); drawPlaceBanner(); if (level) drawLevelHud(); if (rival && rival.live) drawLiveHud(); }
+    else if (state === STATE.READY) { if (raceOn()) drawRaceReady(); else drawReady(); }
+    else if (state === STATE.PLAY || state === STATE.DYING) { if (raceOn()) lowered(drawRaceHud); else { lowered(drawScoreHud); lowered(drawPowerHud); } lowered(drawPlaceBanner); if (level) lowered(drawLevelHud); }
     else if (state === STATE.OVER) drawOver();
-    else if (state === STATE.PAUSE) { drawScoreHud(); drawPause(); }
-    else if (state === STATE.COUNT) { drawScoreHud(); drawPowerHud(); drawCount(); }
-    else if (state === STATE.SEGUIR) { drawScoreHud(); drawSeguir(); }
+    else if (state === STATE.PAUSE) { lowered(drawScoreHud); drawPause(); }
+    else if (state === STATE.COUNT) { lowered(drawScoreHud); lowered(drawPowerHud); drawCount(); }
+    else if (state === STATE.SEGUIR) { lowered(drawScoreHud); drawSeguir(); }
 
     drawPhoto();
     // «Reducir destellos» (de serie): un velo claro y suave en lugar del destello blanco
@@ -6268,7 +6637,7 @@
       ctx.fillRect(0, 0, LW, LH);
     }
     const u = ui();
-    if (state === STATE.PLAY && runMode !== "directo") drawPauseButton(u.pause);
+    if (state === STATE.PLAY) { if (raceOn()) roundIcon(Object.assign({}, u.pause, { r: 15 }), iconClose); else drawPauseButton(u.pause); }
     if (state === STATE.START && fontReady) {
       roundIcon(u.gear, iconGear); roundIcon(u.cuenta, iconCuenta);
       if (MUNDO) {
@@ -6280,7 +6649,7 @@
         }
       }
     }
-    if ((state === STATE.START && fontReady) || state === STATE.OVER) {
+    if ((state === STATE.START && fontReady) || (state === STATE.OVER && !raceOn())) {
       roundIcon(u.rank, iconTrophy);
       // misiones y logros, con un aviso rojo si hay algo que cobrar
       const pend = state === STATE.OVER && window.ElsPanetsProgreso ? window.ElsPanetsProgreso.pending() : 0;
@@ -6418,7 +6787,7 @@
     for (const k of HUD_POWERS) {
       if (!hudOn(k)) continue;
       const f = k === "escudo" || k === "corazon" ? 1 : powerT[k] / powerTime(k);
-      const x = LW / 2 + (i++ - (n - 1) / 2) * 40, y = 164;
+      const x = LW / 2 + (i++ - (n - 1) / 2) * 40, y = 176;
       ctx.fillStyle = "rgba(40,24,12,0.45)";
       ctx.beginPath(); ctx.arc(x, y, 17, 0, Math.PI * 2); ctx.fill();
       ctx.strokeStyle = "#fff"; ctx.lineWidth = 3; ctx.lineCap = "round";
@@ -6436,16 +6805,16 @@
     ctx.save();
     ctx.globalAlpha = a;
     // 29/11/2026: etiqueta pequeña de una línea bajo el marcador (antes un cartel grande en medio)
-    const busy = (rival && rival.live) || HUD_POWERS.some(hudOn); // si hay poderes o rival, debajo de ellos
-    const y = (busy ? 204 : 158) + (1 - easeOut(t / 0.4)) * 5;
+    const busy = raceOn() || HUD_POWERS.some(hudOn); // si hay poderes o rival, debajo de ellos
+    const y = (busy ? 214 : 170) + (1 - easeOut(t / 0.4)) * 5;
     const P = placeDef(placeTo), sea = worldOn() && P.sea && placeFrom !== placeTo;
     // 05/12/2026: si es la primera vez que llegas, el pasaporte se lleva el sello (en dorado)
     const s = stampBanner ? "¡Sello nuevo! · " + P.name + " · +" + STAMP_PANETS : (sea ? "Rumbo a " : "") + P.name + (P.city ? " · " + P.city : "");
     ctx.font = "14px " + FONT;
-    const fs = Math.min(14, (14 * 250) / Math.max(1, ctx.measureText(s).width));
+    const fs = Math.min(14, (14 * 340) / Math.max(1, ctx.measureText(s).width));
     ctx.font = fs + "px " + FONT;
     const w = ctx.measureText(s).width + 22;
-    ctx.fillStyle = "rgba(40,24,12,0.45)";
+    ctx.fillStyle = "rgba(40,24,12,0.75)";
     roundRect(LW / 2 - w / 2, y - 11, w, 22, 11); ctx.fill();
     text(s, LW / 2, y + 1, fs, stampBanner ? "#ffd23f" : "#fff");
     ctx.restore();
@@ -6882,14 +7251,19 @@
     hasCustom: () => customState() === "aprobado",
     // retos (17/11/2026)
     todayKey, dailySeed, startMode, runMode: () => runMode,
-    // en directo (17/11/2026)
-    startLive, liveFeed,
-    liveState: () => ({ mode: runMode, playing: state === STATE.PLAY, n: ghostRec.length, y: ghostRec.slice(Math.max(0, ghostRec.length - 12)), s: score, state, rv: liveRivalY() }),
-    liveLeave: () => { if (runMode !== "directo") return; if (state === STATE.PLAY || state === STATE.COUNT || state === STATE.PAUSE) leaveRun(); else goHome(); },
+    // carrera en línea (23/12/2026)
+    startRace, raceFeed, RACE_SECS, RACE_M,
+    raceState: () => (raceOn() ? { playing: state === STATE.PLAY, over: race.over, t: raceTime(), d: race.d, y: player.y - raceOff(), crashes: race.crashes, pos: race.pos } : null),
+    // la clasificación final: yo y los demás, con lo último que se sabe de cada uno
+    raceTable: () => { if (!race) return []; raceRank(race.d); return race.list.map((q) => ({ id: q.id, name: q.name, d: q.d, bot: !!(q.r && q.r.bot), me: !q.r, sin: !!(q.r && !q.r.bot && q.r.fin == null) })); },
+    raceLeave: () => { if (runMode === "carrera") goHome(); },
+    // tu aspecto, para que los demás te vean igual: personaje y ropa, o los números del que te has creado
+    raceMe: () => { const c = selectedChar(), q = c.custom && customChar && customChar.look && customChar.look._sel; return { c: c.custom ? "propio" : c.id + ":" + (outfitIndex(c) || 0), sel: q ? ["tipo", "sexo", "piel", "peinado", "pelo", "ojos", "barba", "ropa", "color", "pantalon", "pelaje", "extra", "bandera"].map((k) => q[k] | 0).join(".") : "" }; },
+    drawRacerTo: (cv, r) => { const S = r.me ? raceMe() : { look: raceLook(r), spr: [] }, im = raceSprite(S, 1), k = cv.getContext("2d"), z = cv.width * 1.3; k.clearRect(0, 0, cv.width, cv.height); k.drawImage(im, (cv.width - z) / 2, (cv.height - z) / 2 - z * 0.02, z, z); },
     goHome: () => { if (state === STATE.OVER || state === STATE.START) goHome(); },
     // historia (17/11/2026)
     STORY_INTRO, WORLDS, LEVELS_PER_WORLD,
-    story: () => story, levelStars, levelOpen, worldDone, totalStars,
+    story: () => story, levelDid, levelMarked, levelStars, levelOpen, worldDone, totalStars,
     levelInfo: (w, n) => { const L = makeLevel(w, n); return { w, n, boss: L.boss, len: L.len, goals: goalTexts(L) }; },
     startLevel: (w, n) => { if (state !== STATE.START && state !== STATE.OVER) return false; return startLevel(w, n); },
     charIndexOf: (id) => CHARACTERS.findIndex((c) => c.id === id),
@@ -6928,7 +7302,7 @@
     charName: (id) => { const c = CHARACTERS.find((x) => x.id === id); return !c ? id : c.custom ? (c.name ? niceName(c.name) : "Tu personaje") : c.name ? niceName(c.name) : "El gris"; },
     sfx: (n) => { try { if (snd[n]) snd[n](); } catch (e) {} },
     // Ajustes (16/11/2026)
-    VERSION: 53,
+    VERSION: 54,
     settings: () => ({ volMusica: musicOn ? Math.round(musicVol * 100) : 0, volEfectos: sfxOn ? Math.round(sfxVol * 100) : 0, ahorro: saveOn, calma: calmOn, musica: musicOn, efectos: sfxOn, vibracion: vibraOn, destellos: softFlash, calidadBaja: lowQ, descanso: restOn, nombre: store.get(NAME_KEY, "") || "", mejor: best }),
     setMusic: (on) => { setMusic(on); if (on) startMusic(); },
     setSfx,

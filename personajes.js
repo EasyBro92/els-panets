@@ -9,7 +9,7 @@
   const esc = (t) => String(t == null ? "" : t).replace(/[<>&"']/g, "");
   const ov = $("charsOverlay"), grid = $("charsGrid"), det = $("charDetail");
   let sel = 0, anim = 0;
-  const nice = (n) => { n = String(n || ""); return n.length <= 2 ? n : n.charAt(0) + n.slice(1).toLowerCase(); };
+  const nice = (n) => { n = String(n || ""); return n.length <= 2 ? n : n.toLowerCase().replace(/(^|\s)(\p{L})/gu, (m, a, b) => a + b.toUpperCase()).replace(/ (De|Del|La|El|Y) /g, (m) => m.toLowerCase()); };
 
   function renderGrid() {
     const list = EP.charList(), cur = EP.current();

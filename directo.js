@@ -1,7 +1,10 @@
-// Partida en directo de Els Panets (17/11/2026): dos jugadores a la vez, cada uno en su móvil.
-// Va por la Realtime Database de mr-taco-president (europe-west1). Solo se conecta mientras
-// estás en una sala, y al salir se desconecta (el plan gratis admite 100 conexiones a la vez).
-// Sala = código de 5 letras; sitio «a» para quien la crea y «b» para quien entra.
+// Carrera en línea de Els Panets (23/12/2026; antes, partida en directo de dos).
+// Hasta ocho a la vez, cada uno en su móvil, por el mismo recorrido y sin molestarse. Un solo menú:
+//  · «¡Correr ahora!»: carrera abierta. Quien llega se apunta a la parrilla que esté esperando o abre
+//    una; sale a los pocos segundos con quien haya, y los puestos libres los llenan robots.
+//  · «Con amigos»: una sala con código (WhatsApp, QR o aviso a un amigo de la cuenta).
+// Va por la Realtime Database de mr-taco-president (europe-west1). Solo se conecta mientras estás en
+// una carrera, y al salir se desconecta (el plan gratis admite 100 conexiones a la vez).
 // Las reglas están en apk/llave/directo.rules.json (se publican con node apk/llave/directo.mjs).
 const DB_URL = "https://mr-taco-president-default-rtdb.europe-west1.firebasedatabase.app";
 const SDK = "https://www.gstatic.com/firebasejs/10.14.1/";
@@ -10,15 +13,22 @@ const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const EP = window.ElsPanets, UI = window.ElsPanetsUI;
 const $ = (id) => document.getElementById(id);
 const esc = (t) => String(t == null ? "" : t).replace(/[<>&"']/g, "");
-const ov = $("liveOverlay"), titleEl = $("liveTitle"), bodyEl = $("liveBody");
+const ov = $("liveOverlay"), titleEl = $("liveTitle"), bodyEl = $("liveBody"), leaveBtn = $("liveLeave");
+const SLOTS = [1, 2, 3, 4, 5, 6, 7, 8];
+const GRID_WAIT = 11000;   // lo que espera una parrilla abierta desde que la abre el primero
+const JOIN_LIMIT = 5200;   // con menos de esto para la salida, ya no se entra: se abre otra
+const LEAD = 4000;         // cuánto antes de la salida se quita la ventana y se ve la parrilla
+const BOT_NAMES = ["", "Robot Pau", "Robot Lola", "Robot Nil", "Robot Marta", "Robot Quim", "Robot Rita", "Robot Blai", "Robot Ona"];
+const BOT_CHARS = ["", "polo:1", "nuria:1", "maykel:0", "maria:2", "chaqueta:0", "pamela:1", "blanco:1", "deportista:2"];
 
-let fb = null, offset = 0, connected = false;
-let room = null; // { code, slot, other, data, round, sentN, mine, wins, counted, themSeen, starting, view }
-let sender = 0;
+let fb = null, offset = 0, synced = false, connected = false;
+let room = null; // { code, slot, tipo, data, round, view, wins, sent, table, ... }
+let sender = 0, tick = 0;
 const serverNow = () => Date.now() + offset;
 const withTimeout = (p, ms) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error("sin-red")), ms || 10000))]);
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// id de este móvil para la sala (no es el de ranking)
+// id de este móvil para la carrera (no es el de ranking)
 function myKey() {
   let k = null;
   try { k = localStorage.getItem("elsPanetsDirectoId"); } catch (e) {}
@@ -28,88 +38,83 @@ function myKey() {
   }
   return k;
 }
+const newCode = () => Array.from(crypto.getRandomValues(new Uint8Array(5)), (b) => CODE_CHARS[b % CODE_CHARS.length]).join("");
 const shareBase = () => (location.hostname === "els.panets" ? PUBLIC : location.origin + location.pathname.replace(/index\.html$/, ""));
 const linkFor = (code) => shareBase() + "?sala=" + code;
+const seedFor = (code, r) => { let h = 2166136261; for (const ch of "carrera" + code + r) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; };
 function meNode() {
-  const p = EP.playerInfo();
-  const n = { k: myKey(), n: String(p.name || "Jugador").slice(0, 16), c: String(p.char || "gris").slice(0, 24) };
+  const p = EP.playerInfo(), look = EP.raceMe();
+  const n = { k: myKey(), n: String(p.name || "Jugador").slice(0, 16), c: String(look.c || "gris").slice(0, 24) };
+  if (look.sel) n.x = look.sel;
   if (p.flag) n.f = String(p.flag).slice(0, 8);
   const u = window.ElsPanetsCuenta && window.ElsPanetsCuenta.user();
   if (u) n.u = u;
   return n;
 }
-const seedFor = (code, r) => { let h = 2166136261; for (const ch of "directo" + code + r) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; };
-const charIdx = (id) => { const i = EP.charIndexOf(id); const c = EP.charList().find((x) => x.id === id); return i >= 0 && c && !c.custom ? i : 0; };
+const safeName = (p) => (p && p.n && !EP.nameProblem(String(p.n).slice(0, 12)) ? String(p.n).slice(0, 12) : "Jugador");
 
 // ---------- conexión ----------
 async function net() {
-  if (fb) { fb.m.goOnline(fb.db); return fb; }
-  const [a, m] = await withTimeout(Promise.all([import(SDK + "firebase-app.js"), import(SDK + "firebase-database.js")]), 15000);
-  const db = m.getDatabase(a.getApp(), DB_URL);
-  fb = { db, m };
-  m.onValue(m.ref(db, ".info/serverTimeOffset"), (s) => { offset = Number(s.val()) || 0; });
-  m.onValue(m.ref(db, ".info/connected"), (s) => {
-    connected = !!s.val();
-    if (connected && room) presence();
-    if (room) render();
-  });
+  if (!fb) {
+    const [a, m] = await withTimeout(Promise.all([import(SDK + "firebase-app.js"), import(SDK + "firebase-database.js")]), 15000);
+    const db = m.getDatabase(a.getApp(), DB_URL);
+    fb = { db, m };
+    m.onValue(m.ref(db, ".info/serverTimeOffset"), (s) => { offset = Number(s.val()) || 0; synced = true; });
+    m.onValue(m.ref(db, ".info/connected"), (s) => { connected = !!s.val(); if (connected && room) presence(); if (room) render(); });
+  } else fb.m.goOnline(fb.db);
+  for (let i = 0; !(connected && synced) && i < 100; i++) await wait(100); // la salida va con la hora del servidor
+  if (!connected) throw new Error("sin-red");
   return fb;
 }
-async function waitConnected(ms) {
-  const t0 = Date.now();
-  while (!connected && Date.now() - t0 < ms) await new Promise((r) => setTimeout(r, 100));
-  return connected;
-}
-// estar en la sala: si se corta la conexión, el servidor quita tu sitio solo
+const at = (path) => fb.m.ref(fb.db, path);
+const base = () => "carreras/" + room.code;
+// estar en la carrera: si se corta la conexión, el servidor quita tu sitio solo
 function presence() {
   if (!room || !fb) return;
-  const { db, m } = fb, r = m.ref(db, "salas/" + room.code + "/j/" + room.slot);
-  m.onDisconnect(r).remove().catch(() => {});
-  m.update(r, meNode()).catch(() => { if (room) { toast("Te has quedado fuera de la sala."); leave(); } });
+  const r = at(base() + "/j/" + room.slot);
+  fb.m.onDisconnect(r).remove().catch(() => {});
+  fb.m.update(r, meNode()).catch(() => { if (room) { toast("Te has quedado fuera de la carrera."); leave(); } });
 }
 
 // ---------- crear, entrar y salir ----------
-async function createRoom(quick) {
-  const { db, m } = await net();
-  if (!(await waitConnected(10000))) throw new Error("sin-red");
+async function create(code, tipo, inicio) {
+  const { m } = fb;
   cleanOld();
-  for (let tries = 0; tries < 4; tries++) {
-    const code = Array.from(crypto.getRandomValues(new Uint8Array(5)), (b) => CODE_CHARS[b % CODE_CHARS.length]).join("");
-    try {
-      await withTimeout(m.update(m.ref(db), {
-        ["salas/" + code]: { creada: m.serverTimestamp(), ronda: 0, semilla: 0, inicio: 0, j: { a: meNode() } },
-        ["limpiar/" + Math.round(serverNow()) + "_" + code]: code,
-      }), 12000);
-      enterRoom(code, "a", quick);
-      return code;
-    } catch (e) { if (!/permission/i.test(String(e && (e.code || e.message)))) throw e; }
-  }
-  throw new Error("sin-codigo");
+  await withTimeout(m.update(m.ref(fb.db), {
+    ["carreras/" + code]: { creada: m.serverTimestamp(), tipo, ronda: inicio ? 1 : 0, semilla: inicio ? seedFor(code, 1) : 0, inicio: inicio || 0, robots: 1, j: { 1: meNode() } },
+    ["limpiarc/" + Math.round(serverNow()) + "_" + code]: code,
+  }), 12000);
+  enter(code, 1, tipo);
 }
-async function joinRoom(code, quick) {
+// devuelve "" si se ha entrado; si no, por qué no
+async function join(code, tries) {
   code = String(code || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
   if (code.length !== 5) return "Escribe las 5 letras del código.";
   if (room && room.code === code) { show(); return ""; }
   if (room) await leave(true);
-  const { db, m } = await net();
-  if (!(await waitConnected(10000))) return "No hay conexión.";
-  const snap = await withTimeout(m.get(m.ref(db, "salas/" + code)));
-  if (!snap.exists()) return "No existe esa sala (o ya se cerró).";
-  const j = snap.val().j || {}, k = myKey();
-  const slot = ["a", "b"].find((s) => j[s] && j[s].k === k) || (!j.a ? "a" : !j.b ? "b" : null);
-  if (!slot) return "La sala está llena: ya hay dos jugando.";
-  try { await withTimeout(m.set(m.ref(db, "salas/" + code + "/j/" + slot), meNode())); }
-  catch (e) { return "No se pudo entrar. Prueba otra vez."; }
-  enterRoom(code, slot, quick);
-  return "";
+  await net();
+  const { m } = fb, k = myKey();
+  let snap = null;
+  for (let i = 0; i <= (tries || 0); i++) { snap = await withTimeout(m.get(at("carreras/" + code))); if (snap.exists()) break; if (i < tries) await wait(350); }
+  if (!snap.exists()) {
+    const vieja = await withTimeout(m.get(at("salas/" + code + "/creada"))).catch(() => null);
+    return vieja && vieja.exists() ? "Tu amigo tiene el juego sin actualizar. Que lo cierre, lo abra otra vez y te invite de nuevo." : "No existe esa carrera (o ya se cerró).";
+  }
+  for (let i = 0; i < 4; i++) {
+    const j = snap.val().j || {}, mine = SLOTS.find((s) => j[s] && j[s].k === k), slot = mine || SLOTS.find((s) => !j[s]);
+    if (!slot) return "La carrera está completa: ya son ocho.";
+    try { await withTimeout(m.set(at("carreras/" + code + "/j/" + slot), meNode())); enter(code, slot, snap.val().tipo); return ""; }
+    catch (e) { snap = await withTimeout(m.get(at("carreras/" + code))); if (!snap.exists()) break; } // otro cogió ese sitio a la vez: el siguiente
+  }
+  return "No se pudo entrar. Prueba otra vez.";
 }
-function enterRoom(code, slot, quick) {
-  const { db, m } = fb;
-  room = { code, slot, other: slot === "a" ? "b" : "a", data: null, round: 0, sentN: 0, mine: null, wins: { me: 0, them: 0 }, counted: {}, themSeen: null, starting: 0, view: "sala", quick: !!quick, searching: 0, noOne: false, autoReady: false };
+function enter(code, slot, tipo) {
+  room = { code, slot, tipo, data: null, round: 0, view: "sala", wins: {}, sent: 0, table: null, seen: null, emo: {}, joined: Date.now() };
   presence();
-  room.unsub = m.onValue(m.ref(db, "salas/" + code), (s) => onRoom(s.val()));
-  clearInterval(sender);
-  sender = setInterval(sendTick, 150);
+  room.unsub = fb.m.onValue(at(base()), (s) => onRoom(s.val()));
+  clearInterval(sender); clearInterval(tick);
+  sender = setInterval(sendTick, 160);
+  tick = setInterval(onTick, 200);
   if ($("retosOverlay")) $("retosOverlay").classList.add("hidden");
   show();
 }
@@ -117,258 +122,232 @@ async function leave(quiet) {
   if (!room) return;
   const r = room;
   room = null;
-  clearInterval(sender);
-  clearTimeout(r.searchT);
+  clearInterval(sender); clearInterval(tick);
   $("lvEmo").classList.add("hidden");
-  if (r.quick) await clearWait(r.code);
-  try { r.unsub(); } catch (e) {}
-  if (fb) {
-    const { db, m } = fb, mine = m.ref(db, "salas/" + r.code + "/j/" + r.slot);
-    try { await m.onDisconnect(mine).cancel(); } catch (e) {}
-    const alone = !(r.data && r.data.j && r.data.j[r.other]);
-    try { if (alone) await withTimeout(m.remove(m.ref(db, "salas/" + r.code)), 6000); else throw 0; }
-    catch (e) { try { await withTimeout(m.remove(mine), 6000); } catch (e2) {} }
-    m.goOffline(db);
-  }
   ov.classList.add("hidden");
-  if (!quiet && EP.liveLeave) EP.liveLeave();
+  try { r.unsub(); } catch (e) {}
+  if (!quiet) EP.raceLeave();
+  if (!fb) return;
+  const mine = at("carreras/" + r.code + "/j/" + r.slot), others = r.data && r.data.j ? Object.keys(r.data.j).filter((s) => Number(s) !== r.slot).length : 0;
+  try { await fb.m.onDisconnect(mine).cancel(); } catch (e) {}
+  try { await withTimeout(fb.m.remove(mine), 5000); if (!others) await withTimeout(fb.m.remove(at("carreras/" + r.code)), 5000); } catch (e) {}
+  if (!room && !quiet) fb.m.goOffline(fb.db);
 }
-// las salas de hace más de un día se borran solas al crear una nueva
+// las carreras de hace más de un día se borran solas al crear una nueva
 async function cleanOld() {
   try {
     const { db, m } = fb;
-    const q = m.query(m.ref(db, "limpiar"), m.orderByKey(), m.endAt(String(Math.round(serverNow() - 86400000 - 600000))), m.limitToFirst(10));
-    const s = await withTimeout(m.get(q));
+    const s = await withTimeout(m.get(m.query(m.ref(db, "limpiarc"), m.orderByKey(), m.endAt(String(Math.round(serverNow() - 86400000 - 600000))), m.limitToFirst(10))));
     const jobs = [];
-    s.forEach((c) => { jobs.push(m.remove(m.ref(db, "salas/" + c.val())).catch(() => {}).then(() => m.remove(m.ref(db, "limpiar/" + c.key))).catch(() => {})); });
+    s.forEach((c) => { jobs.push(m.remove(at("carreras/" + c.val())).catch(() => {}).then(() => m.remove(at("limpiarc/" + c.key))).catch(() => {})); });
     await Promise.all(jobs);
   } catch (e) {}
 }
 
-// ---------- partida rápida: un solo sitio de espera en la base de datos ----------
-// Quien llega y ve a alguien esperando entra en su sala; si no hay nadie, espera en la suya.
-const QUICK_WAIT = 40000, QUICK_FRESH = 16000;
-let beat = 0;
-const esperaRef = () => fb.m.ref(fb.db, "espera");
-async function clearWait(code) {
-  clearInterval(beat); beat = 0;
-  if (!fb) return;
-  const me = myKey();
-  try { await withTimeout(fb.m.runTransaction(esperaRef(), (cur) => (cur && cur.k === me && (!code || cur.c === code) ? null : cur), { applyLocally: false }), 5000); } catch (e) {}
-}
-// devuelve el código de quien ya estaba esperando, o null si ahora esperas tú
-async function tryMatch() {
-  const code = room.code, me = myKey();
-  let other = null;
-  await withTimeout(fb.m.runTransaction(esperaRef(), (cur) => {
-    other = null;
-    if (cur && cur.k !== me && cur.c !== code && serverNow() - cur.t < QUICK_FRESH) { other = cur.c; return null; }
-    return { c: code, k: me, t: Math.round(serverNow()) };
+// ---------- carrera abierta: una sola parrilla esperando en toda la base de datos ----------
+async function runOpen(tries) {
+  await net();
+  const code = newCode();
+  let got = null;
+  await withTimeout(fb.m.runTransaction(at("parrilla"), (cur) => {
+    const now = serverNow();
+    if (cur && cur.n < SLOTS.length && cur.t - now > JOIN_LIMIT && cur.t - now < GRID_WAIT + 3000) { got = { c: cur.c, t: cur.t, mine: false }; return { c: cur.c, t: cur.t, n: cur.n + 1 }; }
+    got = { c: code, t: Math.round(now + GRID_WAIT), mine: true };
+    return { c: got.c, t: got.t, n: 1 };
   }, { applyLocally: false }), 10000);
-  return other;
+  if (got.mine) { await create(got.c, "abierta", got.t); return; }
+  const err = await join(got.c, 6);
+  if (err) { if ((tries || 0) < 2) return runOpen((tries || 0) + 1); throw new Error(err); }
 }
-async function goToRival(other, tries) {
-  await leave(true);
-  const err = await joinRoom(other, true);
-  if (err) { if (tries < 2) { await quickMatch(tries + 1); return; } throw new Error("sin-rival"); }
+async function createFriends() {
+  await net();
+  for (let i = 0; i < 4; i++) {
+    try { await create(newCode(), "amigos", 0); return; }
+    catch (e) { if (!/permission/i.test(String(e && (e.code || e.message)))) throw e; } // ese código ya existía
+  }
+  throw new Error("sin-codigo");
 }
-function waitSearch() {
-  clearInterval(beat);
-  clearTimeout(room.searchT);
-  room.searching = Date.now(); room.noOne = false;
-  const code = room.code;
-  room.searchT = setTimeout(() => {
-    if (!room || room.code !== code || !room.searching) return;
-    room.searching = 0; room.noOne = true;
-    clearWait(code);
-    render();
-  }, QUICK_WAIT);
-  beat = setInterval(async () => {
-    if (!room || room.code !== code || !room.searching) { clearInterval(beat); return; }
-    try { const other = await tryMatch(); if (other && room && room.searching) await goToRival(other, 0); } catch (e) {}
-  }, 6000);
-  render();
+// en una sala de amigos, cualquiera da la salida
+function startFriends() {
+  const d = room && room.data;
+  if (!d || raceLeft(d) > 0) return;
+  const r = (d.ronda || 0) + 1;
+  fb.m.update(at(base()), { ronda: r, semilla: seedFor(room.code, r), inicio: Math.round(serverNow() + 5200) }).catch(() => toast("No se pudo empezar. Revisa la conexión."));
 }
-async function quickMatch(tries) {
-  await createRoom(true);
-  room.searching = Date.now();
-  render();
-  const other = await tryMatch();
-  if (!room) return;
-  if (other) await goToRival(other, tries || 0);
-  else waitSearch();
-}
+// milisegundos que quedan de la carrera que está en marcha (0 si no hay)
+const raceLeft = (d) => (d && d.inicio > 0 ? Math.max(0, d.inicio + EP.RACE_SECS * 1000 - serverNow()) : 0);
 
-// ---------- reacciones en la sala: seis caras, sin texto libre ----------
+// ---------- reacciones: seis caras, sin texto libre ----------
 const EMOS = ["👏", "😂", "😮", "🔥", "😭", "👋"];
 let emoAt = 0;
-function floatEmo(i, mine) {
+function floatEmo(i, k) {
   const card = ov.querySelector(".liveCard"), em = EMOS[i];
   if (!card || !em || ov.classList.contains("hidden")) return;
   const r = card.getBoundingClientRect(), el = document.createElement("span");
   el.className = "lvFloat"; el.textContent = em;
-  el.style.left = r.left + r.width * (mine ? 0.2 : 0.68) + "px";
-  el.style.top = r.top + 120 + "px";
+  el.style.left = r.left + r.width * (0.1 + 0.1 * (k || 0)) + "px";
+  el.style.top = r.top + 110 + "px";
   document.body.appendChild(el);
   setTimeout(() => el.remove(), 1750);
-}
-function paintEmo(them) {
-  const el = $("lvEmo");
-  el.classList.toggle("hidden", !them);
-  if (them && !el.children.length) el.innerHTML = EMOS.map((e, i) => `<button type="button" data-e="${i}" aria-label="Reacción">${e}</button>`).join("");
 }
 $("lvEmo").addEventListener("click", (e) => {
   const b = e.target.closest("button[data-e]");
   if (!b || !room || !fb || Date.now() - emoAt < 800) return;
   emoAt = Date.now();
   const i = Number(b.dataset.e);
-  floatEmo(i, true);
-  fb.m.set(fb.m.ref(fb.db, "salas/" + room.code + "/j/" + room.slot + "/e"), { i, t: Date.now() }).catch(() => {});
+  floatEmo(i, room.slot);
+  fb.m.set(at(base() + "/j/" + room.slot + "/e"), { i, t: Date.now() }).catch(() => {});
 });
 
-// ---------- lo que pasa en la sala ----------
+// ---------- lo que pasa en la carrera ----------
+function humans(d) { const j = (d && d.j) || {}; return SLOTS.filter((s) => j[s] && j[s].n).map((s) => Object.assign({ s }, j[s])); }
+// los puestos: la gente que hay y robots hasta llenar la parrilla
+function grid(d) {
+  const hs = humans(d), out = hs.map((p) => ({ id: "s" + p.s, s: p.s, name: safeName(p), c: p.c, sel: p.x || "", me: p.s === room.slot }));
+  if (d && d.robots) { const want = room.tipo === "abierta" ? 5 : 4; for (const s of SLOTS) if (out.length < want && !hs.some((p) => p.s === s)) out.push({ id: "b" + s, s, bot: s, name: BOT_NAMES[s], c: BOT_CHARS[s], sel: "" }); }
+  return out;
+}
 function onRoom(d) {
   if (!room) return;
-  if (!d) { toast("La sala se ha cerrado."); if (!EP.liveState().playing) leave(); else { room.closed = true; EP.liveFeed({ gone: true }); } return; }
-  const first = !room.data, j = d.j || {}, them = j[room.other];
+  if (!d || !d.j || !d.j[room.slot]) { // se cerró, o el servidor nos ha quitado al cortarse la conexión
+    if (!d && room.data) { toast("La carrera se ha cerrado."); leave(); }
+    if (!d) return;
+  }
+  const first = !room.data;
   room.data = d;
-  if (them && them.n) room.lastName = them.n;
-  if (them && them.fin) room.lastFin = them.fin;
-  // al entrar, las rondas que ya se jugaron no cuentan
-  if (first) { room.round = d.ronda || 0; room.themSeen = them ? them.n : null; room.themE = them && them.e ? them.e.t : 0; }
-  // su reacción
-  if (them && them.e && them.e.t !== room.themE) { room.themE = them.e.t; floatEmo(them.e.i, false); }
-  // partida rápida: ya hay rival, y os ponéis listos solos
-  if (them && room.searching) { room.searching = 0; clearTimeout(room.searchT); clearWait(room.code); }
-  if (them && room.quick && !room.autoReady && !d.ronda) {
-    room.autoReady = true;
-    const code = room.code, slot = room.slot;
-    setTimeout(() => { if (room && room.code === code && room.data && room.data.j && room.data.j[room.other] && !room.round) fb.m.set(fb.m.ref(fb.db, "salas/" + code + "/j/" + slot + "/listo"), 1).catch(() => {}); }, 1500);
+  if (first && d.inicio > 0 && d.inicio - serverNow() < LEAD - 1500) room.round = d.ronda; // ya había empezado: a esperar la siguiente
+  const hs = humans(d);
+  // quién llega y quién se va
+  const now = hs.map((p) => p.s + ":" + safeName(p));
+  if (room.seen) {
+    for (const x of now) if (!room.seen.includes(x)) { EP.sfx("click"); if (!playing()) toast(x.slice(2) + " se ha apuntado"); }
+    for (const x of room.seen) if (!now.includes(x)) { EP.raceFeed("s" + x[0], { gone: true }); if (!playing()) toast(x.slice(2) + " se ha ido"); }
   }
-  // llega o se va el otro
-  if (them && them.n && !room.themSeen) { room.themSeen = them.n; if (room.round || room.view === "sala") EP.sfx && EP.sfx("click"); toast(them.n + " ha entrado en la sala"); }
-  if (!them && room.themSeen) { toast(room.themSeen + " se ha ido de la sala"); room.themSeen = null; EP.liveFeed({ gone: true }); }
-  // su partida
-  if (them && room.round && EP.runMode() === "directo") {
-    if (them.p && them.p.r === room.round && them.p.i + "," + them.p.s !== room.themP) { room.themP = them.p.i + "," + them.p.s; room.themAt = Date.now(); }
-    if (them.p && them.p.r === room.round) EP.liveFeed({ i: them.p.i, y: String(them.p.y || "").split(",").map(Number).filter((v) => !isNaN(v)), s: them.p.s });
-    if (them.fin && them.fin.r === room.round) EP.liveFeed({ s: them.fin.s, dead: true });
+  room.seen = now;
+  for (const p of hs) {
+    if (p.s === room.slot) continue;
+    if (p.e && p.e.t !== room.emo[p.s]) { if (!first) floatEmo(p.e.i, p.s); room.emo[p.s] = p.e.t; }
+    if (p.p && p.p.r === room.round) EP.raceFeed("s" + p.s, { t: p.p.t / 1000, d: p.p.d, y: p.p.y });
+    if (p.fin && p.fin.r === room.round) EP.raceFeed("s" + p.s, { fin: p.fin.d });
   }
-  // empieza una ronda nueva
-  if (d.ronda > room.round && d.inicio > 0 && them) { startRound(d); return; }
-  // quien manda (el de la «a», o el que quede) arranca cuando los dos están listos
-  const me = j[room.slot], boss = room.slot === "a" || !j.a;
-  if (boss && me && them && me.listo === d.ronda + 1 && them.listo === d.ronda + 1 && room.starting !== d.ronda + 1) {
-    room.starting = d.ronda + 1;
-    const { db, m } = fb;
-    m.update(m.ref(db, "salas/" + room.code), { ronda: d.ronda + 1, semilla: seedFor(room.code, d.ronda + 1), inicio: Math.round(serverNow() + 3600) }).catch(() => { room && (room.starting = 0); });
-  }
+  if (room.view === "fin") updateTable();
   if (!ov.classList.contains("hidden")) render();
 }
-function startRound(d) {
-  const them = d.j[room.other];
-  room.round = d.ronda; room.sentN = 0; room.mine = null; room.view = "juego"; room.themAt = Date.now(); room.themP = "";
-  const at = Math.max(Date.now() + 1200, d.inicio - offset);
-  if (!EP.startLive(d.semilla, { name: them.n, ci: charIdx(them.c) }, at)) { toast("Termina antes la partida que estás jugando."); return; }
-  // fuera todas las ventanas (el premio diario, la tienda…): se juega ya
+const playing = () => { const s = EP.raceState(); return !!s && !s.over; };
+function onTick() {
+  if (!room || !room.data) return;
+  const d = room.data, left = d.inicio - serverNow();
+  if (d.ronda > room.round && d.inicio > 0 && left < LEAD && left > -3000) { begin(d); return; }
+  if (!ov.classList.contains("hidden") && (d.inicio > serverNow() || raceLeft(d) > 0 || room.view === "fin")) paintClock();
+}
+function begin(d) {
+  room.round = d.ronda; room.view = "juego"; room.sent = 0; room.counted = false; room.pay = 0;
+  room.racers = grid(d);
+  if (!EP.startRace(d.semilla, room.racers.filter((r) => !r.me), d.inicio - offset)) { toast("Termina antes la partida que estás jugando."); return; }
+  // fuera todas las ventanas (el premio diario, la tienda…): se corre ya
   for (const el of document.querySelectorAll(".overlay")) el.classList.add("hidden");
+  $("lvEmo").classList.add("hidden");
 }
-// cada 150 ms: tus alturas nuevas (las últimas 12, por si se pierde alguna tanda) y tus puntos
+// unas seis veces por segundo: por dónde vas y a qué altura
 function sendTick() {
-  if (!room || !fb || !room.round || room.mine != null) return;
-  const st = EP.liveState();
-  if (st.mode !== "directo" || !st.playing || st.n <= room.sentN) return;
-  room.sentN = st.n;
-  const { db, m } = fb;
-  m.set(m.ref(db, "salas/" + room.code + "/j/" + room.slot + "/p"), { r: room.round, i: st.n - st.y.length, y: st.y.join(","), s: st.s }).catch(() => {});
+  if (!room || !fb || !room.round) return;
+  const st = EP.raceState();
+  if (!st || !st.playing || st.over) return;
+  const t = Math.round(st.t * 1000);
+  if (t - room.sent < 120) return;
+  room.sent = t;
+  if (humans(room.data).length < 2) return; // con robots nada más, no hace falta mandar nada
+  fb.m.set(at(base() + "/j/" + room.slot + "/p"), { r: room.round, t, d: Math.round(st.d), y: Math.round(st.y) }).catch(() => {});
 }
-EP.on("partidaFin", (d) => {
-  if (d.mode !== "directo" || !room || !fb || !room.round) return;
-  const st = EP.liveState(), { db, m } = fb, base = "salas/" + room.code + "/j/" + room.slot;
-  room.mine = d.score;
-  m.update(m.ref(db, base), { p: { r: room.round, i: st.n - st.y.length, y: st.y.join(","), s: d.score }, fin: { r: room.round, s: d.score } }).catch(() => {});
-  setTimeout(() => { if (room) { room.view = "fin"; show(); } }, 1500);
+EP.on("carreraFin", (r) => {
+  if (!room || !fb) return;
+  room.endAt = Date.now();
+  fb.m.set(at(base() + "/j/" + room.slot + "/fin"), { r: room.round, d: Math.round(r.d) }).catch(() => {});
+  setTimeout(() => { if (room) { room.view = "fin"; updateTable(); show(); } }, 1500);
 });
+// la clasificación: se da por buena cuando han llegado todas las marcas (o a los 5 segundos)
+function updateTable() {
+  room.table = EP.raceTable();
+  const ready = !room.table.some((r) => r.sin) || Date.now() - room.endAt > 5000;
+  if (!ready || room.counted || !room.table.length) return;
+  room.counted = true;
+  const people = room.table.filter((r) => !r.bot), pos = people.findIndex((r) => r.me), all = room.table.findIndex((r) => r.me);
+  const w = room.table[0]; if (!w.bot) room.wins[w.id] = (room.wins[w.id] || 0) + 1;
+  if (people.length > 1) room.pay = window.ElsPanetsCuenta ? window.ElsPanetsCuenta.duelo(pos === 0 ? "w" : "l") : 0;
+  else room.pay = soloPay(all);
+}
+// contra robots también hay premio, más pequeño y con un tope al día
+function soloPay(pos) {
+  const day = EP.todayKey();
+  let st = {};
+  try { st = JSON.parse(localStorage.getItem("elsPanetsCarreraDia")) || {}; } catch (e) {}
+  const n = st.day === day ? st.n || 0 : 0, pay = n < 10 ? [8, 5, 3][pos] || 1 : 0;
+  if (pay) { EP.addHucha(pay); try { localStorage.setItem("elsPanetsCarreraDia", JSON.stringify({ day, n: n + 1 })); } catch (e) {} }
+  return pay;
+}
 
 // ---------- ventana ----------
 function show() { render(); ov.classList.remove("hidden"); }
+let painted = "";
+function paint(html) { if (html !== painted || !bodyEl.children.length) { painted = html; bodyEl.innerHTML = html; paintChars(); paintQR(); } paintClock(); }
 function render() {
   if (!room) return;
-  const d = room.data || { j: {} }, j = d.j || {}, me = j[room.slot], them = j[room.other];
-  titleEl.textContent = room.quick && !them ? "Partida rápida" : "Sala " + room.code;
-  paintEmo(them);
-  if (room.view === "fin" && room.round) { renderEnd(d, me, them); return; }
-  const next = (d.ronda || 0) + 1, meReady = me && me.listo === next, themReady = them && them.listo === next;
-  let h = `<div class="lvPlayers">${playerRow(me, true, meReady)}${them ? playerRow(them, false, themReady) : `<div class="lvRow lvWait"><span class="lvDot"></span>${room.searching ? "Buscando rival…" : "Esperando a tu amigo…"}</div>`}</div>`;
+  const d = room.data, open = room.tipo === "abierta";
+  $("lvEmo").classList.toggle("hidden", !d || humans(d).length < 2 || playing());
+  if (!$("lvEmo").children.length) $("lvEmo").innerHTML = EMOS.map((e, i) => `<button type="button" data-e="${i}" aria-label="Reacción">${e}</button>`).join("");
+  leaveBtn.textContent = open || playing() ? "Salir de la carrera" : "Salir de la sala";
+  if (playing()) { titleEl.textContent = "¿Lo dejas?"; paint('<p class="rtInfo lvHint">La carrera sigue mientras lees esto.</p><button type="button" id="lvBack" class="bigBtn">Seguir corriendo</button>'); return; }
+  if (!d) { titleEl.textContent = "Carrera"; paint('<p class="rtInfo lvHint">Entrando…</p>'); return; }
+  if (room.view === "fin" && room.table) { renderEnd(d); return; }
+  titleEl.textContent = open ? "Parrilla de salida" : "Sala " + room.code;
+  const cards = grid(d).map((r) => `<div class="rcCard${r.me ? " me" : ""}${r.bot ? " bot" : ""}"><canvas width="112" height="112" data-c="${esc(r.c)}" data-x="${esc(r.sel)}" data-me="${r.me ? 1 : ""}"></canvas><b>${esc(r.me ? "Tú" : r.name)}</b></div>`).join("");
+  let h = `<div class="rcGrid">${cards}</div>`;
   if (!connected) h += '<p class="formMsg">Sin conexión… reconectando.</p>';
-  if (!them && room.searching) h += '<div class="lvSearch">Buscando a alguien para jugar…<small>Si hay otra persona buscando, empezáis enseguida</small></div>';
-  else if (!them) h += (room.noOne ? '<p class="rtInfo">Ahora mismo no hay nadie buscando. Sigue probando o invita a un amigo.</p><button type="button" id="lvAgain" class="ghostBtn">Seguir buscando</button>' : "") + inviteBlock();
-  else if (!meReady) h += `<button type="button" id="lvReady" class="bigBtn">${room.round ? "¡Revancha!" : "¡Estoy listo!"}</button><p class="rtInfo lvHint">${themReady ? esc(them.n) + " ya está listo." : "Cuando los dos pulséis «listo», empieza la cuenta 3, 2, 1."}</p>`;
-  else h += `<p class="rtInfo lvHint">Esperando a que ${esc(them.n)} pulse «listo»…</p>`;
-  bodyEl.innerHTML = h;
-  paintChars();
-  if (!them && !room.searching) paintQR();
+  h += '<p id="lvClock" class="rcClock"></p>';
+  if (open) h += '<p class="rtInfo lvHint">Entra quien quiera hasta la salida. Los puestos libres los corren robots.</p>';
+  else h += `<button type="button" id="lvGo" class="bigBtn">¡Empezar la carrera!</button>
+    <div class="setRow lvBots"><span>Con robots<small>Llenan los puestos libres</small></span><button type="button" id="lvBots" class="${d.robots ? "on" : ""}">${d.robots ? "Sí" : "No"}</button></div>` + inviteBlock();
+  paint(h);
 }
-function playerRow(p, isMe, ready) {
-  const ci = isMe ? EP.current() : charIdx(p && p.c);
-  return `<div class="lvRow${isMe ? " me" : ""}"><canvas class="lvChar" width="96" height="96" data-ci="${ci}"></canvas><b>${esc(p ? p.n : EP.playerInfo().name)}${isMe ? " (tú)" : ""}</b>${ready ? '<i class="lvOk">✓ listo</i>' : ""}</div>`;
+function paintClock() {
+  const el = $("lvClock"), go = $("lvGo");
+  if (!room || !room.data || !el) return;
+  const d = room.data, to = d.inicio - serverNow(), left = raceLeft(d);
+  const s = to > 0 ? "Salida en " + Math.ceil(to / 1000) : left > 0 && room.view !== "fin" ? "Hay una carrera en marcha: acaba en " + Math.ceil(left / 1000) + " s" : "";
+  if (el.textContent !== s) el.textContent = s;
+  if (go) go.disabled = to > 0 || left > 0;
+  if (room.view === "fin" && !room.counted) { updateTable(); if (room.counted) render(); }
 }
 function inviteBlock() {
-  const url = linkFor(room.code);
-  const msg = "¡Juega conmigo en directo a Els Panets! Entra con este enlace: " + url + " (código " + room.code + ")";
-  return `<p class="rtInfo">Invita a tu amigo. Cuando entre, saldrá aquí.</p>
-    <div class="rtShareCode lvCode">${room.code}</div>
+  const url = linkFor(room.code), msg = "¡Corre conmigo en Els Panets! Entra con este enlace: " + url + " (código " + room.code + ")";
+  return `<p class="rtInfo">Invita a quien quieras, hasta ocho. Saldrán aquí según entren.</p>
     <a class="bigBtn rtWa" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(msg)}">Invitar por WhatsApp</a>
     <div class="lvShare">${navigator.share ? '<button type="button" id="lvShareNative" class="ghostBtn">Compartir…</button>' : ""}<button type="button" id="lvCopy" class="ghostBtn">Copiar enlace</button></div>
     <p id="lvCopyMsg" class="formMsg"></p>
-    <div class="lvQRBox"><canvas id="lvQR" width="200" height="200"></canvas><span>Si está a tu lado, que lo escanee con la cámara</span></div>`;
+    <div class="lvQRBox"><canvas id="lvQR" width="200" height="200"></canvas><span>Si está a tu lado, que lo escanee con la cámara o escriba el código <b>${room.code}</b></span></div>`;
 }
-function renderEnd(d, me, them) {
-  const mine = room.mine != null ? room.mine : me && me.fin && me.fin.r === room.round ? me.fin.s : 0;
-  // su marca final se recuerda aunque luego se vaya de la sala
-  const lf = (them && them.fin) || room.lastFin, theirFin = lf && lf.r === room.round ? lf.s : null;
-  const theirLive = them && them.p && them.p.r === room.round ? them.p.s : 0;
-  const name = (them && them.n) || room.lastName || "Tu amigo";
-  let h;
-  if (!them && theirFin == null) {
-    room.view = "sala";
-    bodyEl.innerHTML = `<div class="lvBig">${esc(name)} se ha ido</div><p class="rtInfo lvHint">Has hecho <b>${mine}</b> puntos. Puedes invitar a otra persona a esta sala.</p><button type="button" id="lvInvite" class="bigBtn">Invitar a otro</button>`;
-    return;
-  }
-  if (theirFin == null) {
-    // si su móvil deja de mandar (ha salido del juego, sin cobertura…), se avisa
-    const quiet = Date.now() - (room.themAt || 0) > 8000;
-    h = `<div class="lvBig">Has hecho ${mine}</div><p class="rtInfo lvHint">${esc(name)} sigue volando: <b>${theirLive}</b> puntos…</p>`
-      + (quiet ? `<p class="rtInfo lvHint">No llegan datos de ${esc(name)}: puede que haya salido del juego o se haya quedado sin cobertura.</p>` : "");
-    clearTimeout(room.quietT);
-    if (!quiet) room.quietT = setTimeout(() => { if (room && room.view === "fin" && !ov.classList.contains("hidden")) render(); }, 8100 - (Date.now() - (room.themAt || 0)));
-  } else {
-    if (!room.counted[room.round]) {
-      room.counted[room.round] = 1;
-      if (mine > theirFin) room.wins.me++; else if (theirFin > mine) room.wins.them++;
-      // victorias en tu perfil y panets (con un máximo al día)
-      room.pay = window.ElsPanetsCuenta ? window.ElsPanetsCuenta.duelo(mine > theirFin ? "w" : mine < theirFin ? "l" : "e") : 0;
-    }
-    const title = mine > theirFin ? "¡Has ganado!" : mine < theirFin ? "Gana " + esc(name) : "¡Empate!";
-    h = `<div class="lvBig${mine > theirFin ? " win" : ""}">${title}</div>
-      <ol class="rtTurnList lvScores"><li><b>Tú</b><i>${mine}</i></li><li><b>${esc(name)}</b><i>${theirFin}</i></li></ol>
-      <p class="rtInfo lvHint">Partidas ganadas: tú ${room.wins.me} · ${esc(name)} ${room.wins.them}${room.pay ? ` · <b>+${room.pay} panets</b>` : ""}</p>`;
-    if (!them) { room.view = "sala"; h += `<p class="rtInfo lvHint">${esc(name)} ya se ha ido de la sala.</p><button type="button" id="lvInvite" class="bigBtn">Invitar a otro</button>`; }
-    else {
-      const next = (d.ronda || 0) + 1, meReady = me && me.listo === next, themReady = them.listo === next;
-      h += meReady ? `<p class="rtInfo lvHint">Esperando a que ${esc(name)} quiera la revancha…</p>`
-        : `<button type="button" id="lvReady" class="bigBtn">¡Revancha!</button>${themReady ? `<p class="rtInfo lvHint">${esc(name)} quiere la revancha.</p>` : ""}`;
-    }
-  }
-  bodyEl.innerHTML = h;
+const meters = (d) => Math.round(d / EP.RACE_M) + " m";
+function renderEnd(d) {
+  const t = room.table, me = t.findIndex((r) => r.me), by = (id) => (room.racers || []).find((r) => r.id === id) || {};
+  titleEl.textContent = me === 0 ? "¡Has ganado!" : "Has quedado " + (me + 1) + ".º";
+  // el podio: 2.º, 1.º y 3.º
+  const top = [1, 0, 2].filter((i) => t[i]).map((i) => { const q = by(t[i].id); return `<div class="rcPod p${i + 1}"><canvas width="128" height="128" data-c="${esc(q.c || "")}" data-x="${esc(q.sel || "")}" data-me="${t[i].me ? 1 : ""}"></canvas><i>${i + 1}</i></div>`; }).join("");
+  const rows = t.map((r, i) => `<li class="${r.me ? "me" : ""}"><span>${i + 1}</span><b>${esc(r.me ? "Tú" : r.name)}</b>${room.wins[r.id] ? `<em>🏆 ${room.wins[r.id]}</em>` : ""}<i>${r.sin && !room.counted ? "…" : meters(r.d)}</i></li>`).join("");
+  let h = `<div class="rcPodium">${top}</div><ol class="rtTurnList lvScores">${rows}</ol>
+    <p class="rtInfo lvHint">${room.counted ? (room.pay ? `Premio: <b>+${room.pay} panets</b>` : "") : "Esperando las marcas de todos…"}</p>`;
+  const busy = d.inicio > serverNow();
+  h += `<p id="lvClock" class="rcClock"></p><button type="button" id="lvMore" class="bigBtn"${busy ? " disabled" : ""}>¡Otra carrera!</button>`;
+  if (room.tipo !== "abierta") h += '<button type="button" id="lvLobby" class="ghostBtn">Invitar a más gente</button>';
+  paint(h);
 }
 function paintChars() {
-  for (const cv of bodyEl.querySelectorAll("canvas.lvChar")) { try { EP.drawCharTo(cv, Number(cv.dataset.ci) || 0); } catch (e) {} }
+  for (const cv of bodyEl.querySelectorAll("canvas[data-c]")) { try { EP.drawRacerTo(cv, { c: cv.dataset.c, sel: cv.dataset.x, me: !!cv.dataset.me }); } catch (e) {} }
 }
 // código QR del enlace (qrcode.js, de Kazuhiko Arase, licencia MIT)
 function paintQR() {
   const cv = $("lvQR");
-  if (!cv || typeof window.qrcode !== "function") { if (cv) cv.parentNode.classList.add("hidden"); return; }
+  if (!cv) return;
+  if (typeof window.qrcode !== "function") { cv.parentNode.classList.add("hidden"); return; }
   const q = window.qrcode(0, "M"); q.addData(linkFor(room.code)); q.make();
   const n = q.getModuleCount(), quiet = 3, cell = Math.floor(cv.width / (n + quiet * 2)), off = Math.floor((cv.width - cell * n) / 2);
   const c = cv.getContext("2d");
@@ -386,44 +365,43 @@ function toast(t) {
 
 bodyEl.addEventListener("click", async (e) => {
   if (!room) return;
-  if (e.target.closest("#lvReady")) {
-    const d = room.data || {}, { db, m } = fb;
-    m.set(m.ref(db, "salas/" + room.code + "/j/" + room.slot + "/listo"), (d.ronda || 0) + 1).catch(() => {});
+  const b = e.target.closest("button");
+  if (!b) return;
+  if (b.id === "lvBack") { ov.classList.add("hidden"); return; }
+  if (b.id === "lvGo") { EP.sfx("click"); startFriends(); return; }
+  if (b.id === "lvBots") { fb.m.set(at(base() + "/robots"), room.data.robots ? 0 : 1).catch(() => {}); return; }
+  if (b.id === "lvLobby") { room.view = "sala"; render(); return; }
+  if (b.id === "lvMore") {
+    EP.sfx("click"); b.disabled = true;
+    if (room.tipo !== "abierta") { startFriends(); return; }
+    try { await leave(true); EP.raceLeave(); await runOpen(0); } catch (err) { toast("No se pudo conectar. Revisa la conexión."); if (UI.openRetos) UI.openRetos("directo"); }
     return;
   }
-  if (e.target.closest("#lvInvite")) { room.view = "sala"; render(); return; }
-  if (e.target.closest("#lvAgain")) {
-    try { const other = await tryMatch(); if (other) await goToRival(other, 0); else waitSearch(); } catch (err) { toast("No se pudo conectar. Revisa la conexión."); }
-    return;
-  }
-  if (e.target.closest("#lvShareNative")) {
-    navigator.share({ title: "Els Panets en directo", text: "¡Juega conmigo en directo a Els Panets! Código " + room.code, url: linkFor(room.code) }).catch(() => {});
-    return;
-  }
-  if (e.target.closest("#lvCopy")) {
+  if (b.id === "lvShareNative") { navigator.share({ title: "Els Panets", text: "¡Corre conmigo en Els Panets! Código " + room.code, url: linkFor(room.code) }).catch(() => {}); return; }
+  if (b.id === "lvCopy") {
     const url = linkFor(room.code), msg = $("lvCopyMsg");
     try { await navigator.clipboard.writeText(url); msg.textContent = "Enlace copiado. Pégalo donde quieras."; msg.classList.add("ok"); }
     catch (err) { msg.textContent = url; msg.classList.remove("ok"); }
   }
 });
-$("liveLeave").addEventListener("click", () => leave());
+leaveBtn.addEventListener("click", () => leave());
 
-// ---------- pestaña «En directo» de Retos ----------
+// ---------- pestaña «Carrera» ----------
 function renderTab(box, preset) {
   const name = EP.settings().nombre;
-  box.innerHTML = `<p class="rtInfo">Jugad <b>a la vez</b>, cada uno en su móvil, por las mismas columnas. Verás a tu amigo volar a tu lado y gana quien llegue más lejos.</p>
-    ${name ? "" : '<input id="lvName" class="lvName" type="text" maxlength="12" autocomplete="off" placeholder="Tu nombre (lo verá tu amigo)" />'}
-    <button type="button" id="lvQuick" class="bigBtn">Buscar rival ahora</button>
-    <div class="lvShare"><button type="button" id="lvCreate" class="ghostBtn">Crear sala</button><button type="button" id="lvFriends" class="ghostBtn">Mis amigos</button></div>
-    <p class="rtInfo">¿Te han invitado? Escribe el código:</p>
-    <div class="rtCode"><input id="lvCodeIn" type="text" maxlength="5" autocomplete="off" placeholder="ABCDE" value="${esc(preset || "")}" /><button type="button" id="lvJoin" class="bigBtn">Entrar</button></div>
+  box.innerHTML = `<p class="rtInfo">Hasta <b>ocho a la vez</b>, cada uno en su móvil y sin chocar entre vosotros. Dura minuto y medio: gana quien llegue <b>más lejos</b>.</p>
+    ${name ? "" : '<input id="lvName" class="lvName" type="text" maxlength="12" autocomplete="off" placeholder="Tu nombre (lo verán los demás)" />'}
+    <button type="button" id="lvQuick" class="bigBtn">¡Correr ahora!</button>
+    <div class="lvSep"><span>o con amigos</span></div>
+    <div class="lvShare"><button type="button" id="lvCreate" class="ghostBtn">Crear carrera</button><button type="button" id="lvFriends" class="ghostBtn">Mis amigos</button></div>
+    <div class="rtCode"><input id="lvCodeIn" type="text" maxlength="5" autocomplete="off" placeholder="CÓDIGO" value="${esc(preset || "")}" /><button type="button" id="lvJoin" class="bigBtn">Entrar</button></div>
     <p id="lvMsg" class="formMsg"></p>`;
-  if (room) $("lvMsg").textContent = "Ya estás en la sala " + room.code + ".";
+  if (room) $("lvMsg").textContent = "Ya estás en una carrera.";
 }
 function needName() {
   if (EP.settings().nombre) return true;
   const el = $("lvName"), msg = $("lvMsg"), v = el ? el.value.trim() : "";
-  const bad = !v ? "Escribe tu nombre para que tu amigo sepa quién eres." : EP.nameProblem(v);
+  const bad = !v ? "Escribe tu nombre para que sepan quién eres." : EP.nameProblem(v);
   if (bad) { msg.textContent = bad; if (el) el.focus(); return false; }
   EP.setPlayerName(v);
   return true;
@@ -437,37 +415,40 @@ document.addEventListener("click", async (e) => {
   if (!needName()) return;
   c.disabled = true;
   try {
-    if (c.id === "lvQuick") { msg.textContent = "Buscando…"; await quickMatch(0); if ($("lvMsg")) $("lvMsg").textContent = ""; }
-    else if (c.id === "lvCreate") { msg.textContent = "Creando la sala…"; await createRoom(); msg.textContent = ""; }
-    else { msg.textContent = "Buscando la sala…"; const err = await joinRoom($("lvCodeIn").value); msg.textContent = err; }
+    if (c.id === "lvQuick") { msg.textContent = "Buscando la parrilla…"; await runOpen(0); msg.textContent = ""; }
+    else if (c.id === "lvCreate") { msg.textContent = "Creando la carrera…"; await createFriends(); msg.textContent = ""; }
+    else { msg.textContent = "Buscando la carrera…"; msg.textContent = await join($("lvCodeIn").value); }
   } catch (err) { msg.textContent = "No se pudo conectar. Revisa la conexión."; }
   c.disabled = false;
 });
 
-// el botón «atrás» con la ventana abierta: salir de la sala
 // retar a un amigo de tu cuenta: se crea la sala y le llega un aviso a su móvil
 async function inviteFriend(u, from) {
-  if (!room) await createRoom();
-  await withTimeout(fb.m.set(fb.m.ref(fb.db, "invita/" + u + "/" + from), { c: room.code, t: fb.m.serverTimestamp() }));
-  toast("Reto enviado a " + u + ". Si no le llega, que te añada de amigo: tu usuario es " + from + ".");
+  if (room && room.tipo === "abierta") await leave(true);
+  if (!room) await createFriends();
+  await withTimeout(fb.m.set(at("invita/" + u + "/" + from), { c: room.code, t: fb.m.serverTimestamp() }));
+  toast("Aviso enviado a " + u + ". Si no le llega, que te añada de amigo: tu usuario es " + from + ".");
   show();
 }
 async function joinByCode(code) {
   let err = "";
-  try { err = await joinRoom(code); } catch (e) { err = "No se pudo conectar. Revisa la conexión."; }
+  try { err = await join(code); } catch (e) { err = "No se pudo conectar. Revisa la conexión."; }
   if (err) toast(err);
+  return err;
 }
-window.ElsPanetsLive = { back: () => leave(), inRoom: () => !!room, join: joinByCode, inviteFriend };
+window.ElsPanetsLive = {
+  // botón «atrás» del móvil: en plena carrera solo cierra la pregunta; en la sala, sale
+  back: () => { if (playing()) ov.classList.add("hidden"); else leave(); },
+  inRoom: () => !!room, join: joinByCode, inviteFriend,
+};
 UI.openLive = () => { if (room) show(); };
 UI.renderLiveTab = renderTab;
 
-// ¿se ha abierto el juego con un enlace de sala? (?sala=ABCDE)
+// ¿se ha abierto el juego con un enlace? (?sala=ABCDE)
 const linkCode = new URLSearchParams(location.search).get("sala");
 if (linkCode) setTimeout(async () => {
   if (EP.settings().nombre) {
-    toast("Entrando en la sala " + linkCode.toUpperCase() + "…");
-    let err = "";
-    try { err = await joinRoom(linkCode); } catch (e) { err = "No se pudo conectar. Revisa la conexión."; }
-    if (err) { toast(err); if (UI.openRetos) UI.openRetos("directo", linkCode); }
+    toast("Entrando en la carrera…");
+    if (await joinByCode(linkCode) && UI.openRetos) UI.openRetos("directo", linkCode);
   } else if (UI.openRetos) UI.openRetos("directo", linkCode);
 }, 2200);

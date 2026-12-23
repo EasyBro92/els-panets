@@ -25,6 +25,9 @@
     return v;
   }
   const lit = () => N > 0.5;
+  // cada ventana se enciende a su hora, poco a poco (entre noche 0,22 y 0,74)
+  const luz = (s) => Math.max(0, Math.min(1, (N - 0.22 - hsh(s, 41) * 0.4) / 0.12));
+  function enciende(x, y, w, h, s) { const a = luz(s); if (a > 0) { K.globalAlpha = a; K.fillStyle = LIGHT; K.fillRect(x, y, w, h); K.globalAlpha = 1; } }
   const LIGHT = "rgba(255,214,122,0.92)";
   const hsh = (a, b) => { const s = Math.sin(a * 12.9898 + (b || 0) * 78.233) * 43758.5453; return s - Math.floor(s); };
   const smooth = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
@@ -44,11 +47,11 @@
   function wins(x, y, w, h, cw, ch, gx, gy, c, seed) {
     let i = 0;
     for (let yy = y; yy + ch <= y + h + 0.1; yy += ch + gy) for (let xx = x; xx + cw <= x + w + 0.1; xx += cw + gx) {
-      if (lit() && hsh(seed + i, 3) < 0.55) { K.fillStyle = LIGHT; K.fillRect(xx, yy, cw, ch); } else R(xx, yy, cw, ch, c);
+      R(xx, yy, cw, ch, c); if (N > 0.22 && hsh(seed + i, 3) < 0.55) enciende(xx, yy, cw, ch, seed + i);
       i++;
     }
   }
-  function win(x, y, w, h, c, seed) { if (lit() && hsh(seed, 5) < 0.6) { K.fillStyle = LIGHT; K.fillRect(x, y, w, h); } else R(x, y, w, h, c); }
+  function win(x, y, w, h, c, seed) { R(x, y, w, h, c); if (N > 0.22 && hsh(seed, 5) < 0.6) enciende(x, y, w, h, seed); }
   function onion(x, b, w, h, c) {
     K.fillStyle = col(c); K.beginPath(); K.moveTo(x - w / 2, b);
     K.bezierCurveTo(x - w * 0.78, b - h * 0.45, x - w * 0.3, b - h * 0.78, x, b - h);
@@ -304,12 +307,15 @@
     },
     esfinge(x, b) {
       const s = "#d4ad72", d = "#b38c54";
+      // sobre una loma de arena y algo más grande, para que asome por encima del adobe
+      E(x, b + 4, 150, 34, "#d9b880"); K.save(); K.translate(x, b - 26); K.scale(1.2, 1.2); x = 0; b = 0;
+      P(s, x + 14, b - 44, x + 62, b - 52, x + 56, b - 10, x + 14, b - 10); // el pecho: sin él la cabeza quedaba en el aire
       P(s, x - 90, b, x - 90, b - 28, x - 40, b - 40, x + 20, b - 40, x + 44, b - 30, x + 52, b - 12, x + 96, b - 12, x + 96, b);
       R(x + 44, b - 12, 52, 12, d); P(d, x - 90, b - 28, x - 100, b - 12, x - 90, b - 6);
       P(s, x + 20, b - 40, x + 28, b - 86, x + 62, b - 86, x + 62, b - 30);
       P("#c9a46a", x + 22, b - 74, x + 28, b - 92, x + 62, b - 92, x + 70, b - 64, x + 62, b - 50, x + 58, b - 74);
       for (let i = 0; i < 5; i++) L("#b38c54", 0.8, x + 26 + i * 8, b - 90, x + 24 + i * 9, b - 74);
-      R(x + 40, b - 80, 16, 24, s); R(x + 48, b - 74, 5, 2.5, "#5a4630"); R(x + 50, b - 66, 3, 6, d); R(x + 46, b - 60, 8, 2, "#8a6a40");
+      R(x + 40, b - 80, 16, 24, s); R(x + 48, b - 74, 5, 2.5, "#5a4630"); R(x + 50, b - 66, 3, 6, d); R(x + 46, b - 60, 8, 2, "#8a6a40"); K.restore();
     },
     mezquita(x, b) {
       R(x - 72, b - 60, 144, 60, "#e9e2d2"); R(x + 50, b - 60, 22, 60, "#d4ccba");
@@ -533,6 +539,7 @@
   function roofTile(x, b, w, h, c) {
     P(c || "#b8553c", x - 6, b - h + 2, x + 8, b - h - 14, x + w - 8, b - h - 14, x + w + 6, b - h + 2);
     for (let tx = x + 4; tx < x + w; tx += 8) L("#8e3b28", 1, tx, b - h - 12, tx - 2, b - h + 1);
+    if (S.nevado) { const y = b - h; P("#f6f9fc", x + 7, y - 17, x + w - 7, y - 17, x + w - 1, y - 7, x + w * 0.78, y - 9, x + w * 0.6, y - 5, x + w * 0.42, y - 9, x + w * 0.22, y - 5, x + 1, y - 8); }
   }
   function door(x, b, w, h, c) { arch(x, b, w, h, c); }
   const HOUSE = {
@@ -686,19 +693,19 @@
   const ROUTE = [
     { id: "ve", name: "VENEZUELA", city: "Caracas", t: 0, life: 0, col: 0, mus: 0, sea: "el mar Caribe",
       far: { k: "montes", c: "#4f8d5f", a: 1.2 }, mids: ["parque", "capitolio", "panteon"], sky: "moderno", bc: ["#c9c2b4", "#b8c4cc", "#d6cdb8", "#a9b8c4"],
-      hs: "colonial", hc: ["#f2c14e", "#e87d5a", "#7fb7d9", "#f4a6b8", "#9ad08a"], trees: ["palma", "araguaney", "palma"], tp: 0.4, g: g(G_CITY) },
+      hs: "colonial", hs2: "balcon", hc: ["#f2c14e", "#e87d5a", "#7fb7d9", "#f4a6b8", "#9ad08a"], trees: ["palma", "araguaney", "palma"], tp: 0.4, g: g(G_CITY) },
     { id: "co", name: "COLOMBIA", city: "Cartagena de Indias", t: 0, life: 0, col: 0, mus: 1,
       far: { k: "andes", c: "#5a8f62", a: 1.05, snow: 150 }, mids: ["reloj", "murallas", "claver"], sky: "colonial", bc: ["#f2c14e", "#e8946a", "#7fc4c9", "#f4a6b8", "#e8d8b0"],
-      hs: "balcon", hc: ["#f2b43a", "#e85a6a", "#4fb8c9", "#f08a3a", "#8ac46a", "#e8a8c8"], trees: ["palma", "flamboyan"], tp: 0.3, g: g(G_CITY, { tile: "#e8d2a8", line: "#d4bb8c" }) },
+      hs: "balcon", hs2: "colonial", hc: ["#f2b43a", "#e85a6a", "#4fb8c9", "#f08a3a", "#8ac46a", "#e8a8c8"], trees: ["palma", "flamboyan"], tp: 0.3, g: g(G_CITY, { tile: "#e8d2a8", line: "#d4bb8c" }) },
     { id: "pa", name: "PANAMÁ", city: "Ciudad de Panamá", t: 5, life: 0, col: 0, mus: 1,
       far: { k: "montes", c: "#3d7d4d", a: 0.8 }, mids: ["puente", "tornillo", "canal"], sky: "moderno", bc: ["#7fa9c4", "#9cc0d6", "#b8c8d2", "#6f98b8"],
-      hs: "tropical", hc: ["#f2e3b6", "#bfe0d0", "#f4c8a8", "#d0e0f0", "#f2d0e0"], trees: ["palma", "banyan", "palma"], tp: 0.45, g: g(G_CITY) },
+      hs: "tropical", hs2: "colonial", hc: ["#f2e3b6", "#bfe0d0", "#f4c8a8", "#d0e0f0", "#f2d0e0"], trees: ["palma", "banyan", "palma"], tp: 0.45, g: g(G_CITY) },
     { id: "hn", name: "HONDURAS", city: "Copán y Tegucigalpa", t: 3, life: 3, col: 3, mus: 3,
       far: { k: "montes", c: "#47785a", a: 1.15 }, mids: ["copan", "tegus", "picacho"], sky: "colonial", bc: ["#f6f4ee", "#e8d8b0", "#f2c14e", "#d8e8d0"],
-      hs: "colonial", hc: ["#f6f1e2", "#f2d38a", "#e8b28a", "#bfd8e8", "#f4c8b8"], trees: ["pino", "pino", "roble"], tp: 0.45, g: g(G_VILLAGE) },
+      hs: "colonial", hs2: "balcon", hc: ["#f6f1e2", "#f2d38a", "#e8b28a", "#bfd8e8", "#f4c8b8"], trees: ["pino", "pino", "roble"], tp: 0.45, g: g(G_VILLAGE) },
     { id: "mx", name: "MÉXICO", city: "Chichén Itzá y la capital", t: 3, life: 0, col: 3, mus: 3,
       far: { k: "volcanes", c: "#6f7f8f", a: 1, snow: 135 }, mids: ["chichen", "angel", "bellas"], sky: "colonial", bc: ["#e8946a", "#f2c14e", "#e86a9a", "#7fc4c9", "#f3efe6"],
-      hs: "mexicana", hc: ["#e8457a", "#2f8fd0", "#ffc83a", "#3fb58a", "#f07a3a", "#9a5ac8"], trees: ["cactus", "cactus", "palma"], tp: 0.4, g: g(G_VILLAGE, { tile: "#e0c9a6", line: "#cbb085", road: "#7a6a58" }) },
+      hs: "mexicana", hs2: "colonial", hc: ["#e8457a", "#2f8fd0", "#ffc83a", "#3fb58a", "#f07a3a", "#9a5ac8"], trees: ["cactus", "cactus", "palma"], tp: 0.4, g: g(G_VILLAGE, { tile: "#e0c9a6", line: "#cbb085", road: "#7a6a58" }) },
     { id: "us", name: "ESTADOS UNIDOS", city: "Nueva York y San Francisco", t: 5, life: 0, col: 0, mus: 2,
       far: { k: "colinas", c: "#6f8fa6", a: 1 }, mids: ["libertad", "empire", "golden"], sky: "moderno", bc: ["#b8b2a6", "#9aa8b4", "#c2bcb0", "#8a96a2"],
       hs: "brownstone", hc: ["#8a4a3a"], trees: ["roble", "platano"], tp: 0.3, g: g(G_CITY, { tile: "#cfcac2", line: "#b9b4ac", curb: "#a9a49c", road: "#3f4248" }) },
@@ -728,7 +735,7 @@
       hs: "andaluza", hc: ["#fbf9f2"], trees: ["olivo", "naranjo", "palma"], tp: 0.35, g: { grass: "#7fb85e", grass2: "#5c9a46", tile: "#cdc8bf", line: "#b3ada2", curb: "#a8a196", road: "#56575d", panot: true } },
     { id: "do", name: "REPÚBLICA DOMINICANA", city: "Santo Domingo", t: 1, life: 1, col: 1, mus: 1, sea: "el océano Atlántico",
       far: { k: "montes", c: "#4f8f5a", a: 0.9 }, mids: ["faro", "primada", "alcazar"], sky: "colonial", bc: ["#f2c14e", "#7fc4c9", "#f4a6b8", "#e8d8b0"],
-      hs: "colonial", hc: ["#f2a8c8", "#7fd0c9", "#f2d04a", "#a8d08a", "#f4b08a"], trees: ["palma", "flamboyan", "palma"], tp: 0.45, g: g(G_BEACH) },
+      hs: "colonial", hs2: "tropical", hc: ["#f2a8c8", "#7fd0c9", "#f2d04a", "#a8d08a", "#f4b08a"], trees: ["palma", "flamboyan", "palma"], tp: 0.45, g: g(G_BEACH) },
   ];
   ROUTE.forEach((r, i) => { r.g.t = r.t; r.g.i = i; });
 
@@ -777,14 +784,28 @@
       K.fillStyle = gr;
     }
     K.fill(path);
-    // la nieve de las cumbres y la muralla china, solo en su país
-    K.save(); K.clip(path);
-    for (let i = 0; i < segs.length; i++) {
+    // volumen: más claro arriba, más oscuro en la base, y un filo de luz en la cresta
+    const gv = K.createLinearGradient(0, base - 170, 0, base + 10);
+    gv.addColorStop(0, "rgba(255,255,255,0.10)"); gv.addColorStop(0.45, "rgba(255,255,255,0)"); gv.addColorStop(1, "rgba(10,30,50,0.16)");
+    K.fillStyle = gv; K.fill(path);
+    K.strokeStyle = "rgba(255,255,255," + (back ? 0.16 : 0.22) * (1 - n0 * 0.7) + ")"; K.lineWidth = 1.6; K.stroke(path);
+    // la nieve de las cumbres (solo se recorta donde la hay)
+    const nieva = segs.some((s) => s.c >= 0 && ROUTE[s.c].far.snow);
+    K.save(); if (nieva) K.clip(path);
+    if (nieva) for (let i = 0; i < segs.length; i++) {
       const c = segs[i].c, F = c >= 0 ? ROUTE[c].far : null;
       if (!F) continue;
       const x0 = Math.max(-6, segs[i].x - p0), x1 = Math.min(LW + 6, i + 1 < segs.length ? segs[i + 1].x - p0 : LW + 6);
       if (x1 <= x0) continue;
-      if (F.snow) { const sy = base - F.snow * F.a * (back ? 1.18 : 1) - (back ? 22 : 0); K.fillStyle = col("#f4f6f8"); K.fillRect(x0, sy - 200, x1 - x0, 200); }
+      if (F.snow) {
+        const sy = base - F.snow * F.a * (back ? 1.18 : 1) - (back ? 22 : 0), ha = HA;
+        const capa = (dy, h, c) => { // borde ondulado que va con el monte, con menos neblina que la roca
+          HA = h; K.fillStyle = col(c); K.beginPath(); K.moveTo(x0, sy - 260);
+          for (let x = x0; x <= x1 + 3; x += 4) { const p = p0 + x; K.lineTo(x, sy + dy + 5 * Math.sin(p / 17) + 4 * Math.sin(p / 7.3 + 1)); }
+          K.lineTo(x1, sy - 260); K.closePath(); K.fill();
+        };
+        capa(7, back ? 0.4 : 0.3, "#cfe0ee"); capa(0, back ? 0.22 : 0.1, "#ffffff"); HA = ha;
+      }
     }
     K.restore();
     if (!back) for (let i = 0; i < segs.length; i++) {
@@ -792,11 +813,13 @@
       if (c < 0 || !ROUTE[c].far.wall) continue;
       const x0 = Math.max(0, segs[i].x - p0 + BAND / 2), x1 = Math.min(LW, i + 1 < segs.length ? segs[i + 1].x - p0 - BAND / 2 : LW);
       if (x1 <= x0) continue;
-      K.strokeStyle = col("#b8a88a"); K.lineWidth = 3; K.beginPath();
-      for (let x = x0; x <= x1; x += 4) { const y = base - farH(segs, p0 + x, false) * 0.82 + 6; if (x === x0) K.moveTo(x, y); else K.lineTo(x, y); }
-      K.stroke();
-      K.fillStyle = col("#a89878");
-      for (let x = Math.ceil(x0 / 9) * 9; x <= x1; x += 9) { const y = base - farH(segs, p0 + x, false) * 0.82 + 6; K.fillRect(x - 1.5, y - 4, 3, 3); }
+      const my = (p) => Math.max(base - 38 - 8 * Math.sin(p / 74) - 4 * Math.sin(p / 31 + 1), base - farH(segs, p, false) + 7), ha = HA;
+      const cinta = (c, w, dy) => { K.strokeStyle = col(c); K.lineWidth = w; K.beginPath(); for (let x = x0; x <= x1; x += 6) K.lineTo(x, my(p0 + x) + dy); K.stroke(); };
+      HA = 0.22; cinta("#a8987a", 6, 0); cinta("#cdbd9c", 2.4, -1.8);
+      for (let q = Math.ceil((p0 + x0) / 86) * 86; q - p0 < x1; q += 86) { // torres, fijas en el camino
+        const x = q - p0, y = my(q); R(x - 6, y - 13, 12, 17, "#b8a88a"); R(x - 7.5, y - 16, 15, 4, "#cdbd9c"); R(x - 1.5, y - 9, 3, 5, "#6f6248");
+      }
+      HA = ha;
     }
     N = n0;
   }
@@ -833,25 +856,80 @@
   function seaStrip(x0, x1, top, bot, color, k) {
     const a = Math.max(-20, x0), z = Math.min(LW + 20, x1);
     if (z <= a) return;
-    P(color, x0 + 26, top, x1 - 26, top, x1, bot, x0, bot);
+    const pl = S.pal, tarde = Math.max(0, 1 - Math.abs(pl.hour - 19) / 1.6, 1 - Math.abs(pl.hour - 6.8) / 1.1);
+    const c = hexRgb(color).map((v, i) => v + ([134, 104, 150][i] - v) * 0.5 * tarde), osc = [28, 34, 78];
+    const mz = (f) => "rgb(" + c.map((v, i) => { const q = v + (pl.bottom[i] - v) * f; return Math.round(q + (osc[i] - q) * N * 0.6); }) + ")";
+    const g = K.createLinearGradient(0, top, 0, bot);
+    g.addColorStop(0, mz(0.6)); g.addColorStop(0.55, mz(0.18)); g.addColorStop(1, mz(0));
+    K.fillStyle = g; K.beginPath(); K.moveTo(x0 + 26, top); K.lineTo(x1 - 26, top); K.lineTo(x1, bot); K.lineTo(x0, bot); K.closePath(); K.fill();
     P("#e9d6a6", x0 - 2, bot, x0 + 28, top - 1, x0 + 34, top - 1, x0 + 8, bot);
     P("#e9d6a6", x1 + 2, bot, x1 - 28, top - 1, x1 - 34, top - 1, x1 - 8, bot);
     for (let i = 0; i < 6; i++) { const y = top + 6 + i * ((bot - top - 8) / 6), o = ((S.scroll * 0.02 + i * 37 + k * 13) % 60); for (let x = x0 + 40 + o; x < x1 - 40; x += 60) L("#ffffff", 1, x, y, x + 14, y); }
+  }
+  const AGUA = { puente: 128, golden: 134, canal: 128, libertad: 104 };
+  function agua(x, b, r) {
+    E(x, b + 2, r, 15, "#5aa0c4");
+    K.strokeStyle = "rgba(255,255,255," + 0.35 * (1 - N * 0.6) + ")"; K.lineWidth = 1.2; K.beginPath();
+    for (const [dx, dy] of [[-88, 0], [-40, 6], [6, 1], [48, 8], [84, 2]]) { K.moveTo(x + dx, b + dy); K.lineTo(x + dx + 15, b + dy); }
+    K.stroke();
+  }
+  // luz cálida al pie de los monumentos, de noche (quieta)
+  function foco(x, b, r, a) {
+    const g = K.createRadialGradient(x, b, 6, x, b, r); g.addColorStop(0, "rgba(255,196,110," + a + ")"); g.addColorStop(1, "rgba(255,196,110,0)");
+    K.fillStyle = g; K.fillRect(x - r, b - r, r * 2, r + 3);
   }
   function drawMid(pal) {
     const f = 0.25, W = 260, p0 = S.scroll * f, segs = segsFor(f), b = GT - 24;
     HZ = pal.city; HA = 0.28;
     // el agua de los tramos de mar
-    for (let i = 1; i < segs.length; i++) if (segs[i].c < 0) seaStrip(segs[i].x - p0, segs[i + 1].x - p0, b - 30, GT + 4, "#4f98c4", i);
+    for (let i = 1; i < segs.length; i++) if (segs[i].c < 0) seaStrip(segs[i].x - p0, segs[i + 1].x - p0, GT - 96, GT + 4, "#4f98c4", i);
     const k0 = Math.floor((p0 - 140) / W), k1 = Math.floor((p0 + LW + 140) / W);
     for (let k = k0; k <= k1; k++) {
       const cx = k * W + W / 2 - p0, c = segs[segAt(segs, k * W + W / 2)].c;
       const kk = ((k % 9973) + 9973) % 9973; // las ranuras de antes de empezar tienen número negativo
       if (c < 0) { if (hsh(k, 2) < 0.7) MON.barco(cx, b - 6, kk); continue; }
       const C = ROUTE[c];
-      if (((k % 2) + 2) % 2 === 0) { const m = C.mids[(((k >> 1) % 3) + 3 + c) % C.mids.length]; MON[m](cx, b); }
+      if (((k % 2) + 2) % 2 === 0) { const m = C.mids[(((k >> 1) % 3) + 3 + c) % C.mids.length]; const fo = S.baja ? 0 : Math.max(0, Math.min(1, (N - 0.3) / 0.4)); if (AGUA[m]) agua(cx, b, AGUA[m]); if (fo) foco(cx, b, 130, 0.34 * fo); MON[m](cx, b); if (fo) foco(cx, b, 105, 0.2 * fo); }
       else SKY[C.sky](cx, b, kk, C);
     }
+  }
+  function sombraCasa(x, b, w) { K.fillStyle = "rgba(30,24,20,0.20)"; K.beginPath(); K.ellipse(x + w / 2 + 5, b - 1, w / 2 + 9, 4, 0, 0, TAU); K.fill(); }
+  function pieCasa(x, b, w) {
+    const g = K.createLinearGradient(0, b - 34, 0, b); g.addColorStop(0, "rgba(40,20,10,0)"); g.addColorStop(1, "rgba(40,20,10,0.16)");
+    K.fillStyle = g; K.fillRect(x, b - 34, w, 34);
+    K.strokeStyle = "rgba(59,36,20," + (0.55 - N * 0.2) + ")"; K.lineWidth = 1.2; K.beginPath(); K.moveTo(x, b - 38); K.lineTo(x, b); K.lineTo(x + w, b); K.lineTo(x + w, b - 38); K.stroke();
+  }
+  // 23/12/2026: vida entre casa y casa, lo propio de cada país. Todo quieto: cuelga del cable y no se mueve.
+  const TIRAS = { it: "ropa", ve: "ropa", mx: "picado", cn: "farol", jp: "farol", es: "feria", in: "flores", co: "banderin", pa: "banderin", do: "banderin", hn: "banderin", gr: "bombilla", fr: "bombilla", eg: "tela" };
+  const COLES = ["#e63946", "#ffd23f", "#2f9e55", "#3f7fd0", "#f28ab2"], PICADO = ["#ec3d8f", "#2aa7c9", "#f7b32b", "#4caf50"], ROPA = ["#ffffff", "#e8584f", "#5a9bd5", "#ffe08a", "#8fc98a"];
+  function tira(t, x0, x1, y, k) {
+    const n = t === "bombilla" || t === "banderin" ? 6 : t === "flores" ? 9 : 4, py = (u) => y + 30 * u * (1 - u);
+    if (t === "tela") { // toldo de rayas de una casa a otra, como en el zoco
+      for (let i = 0; i < 6; i++) { const a = i / 6, z = (i + 1) / 6; P(i % 2 ? "#f3e6cc" : "#c8553d", x0 + (x1 - x0) * a, py(a) - 4, x0 + (x1 - x0) * z, py(z) - 4, x0 + (x1 - x0) * z, py(z) + 3, x0 + (x1 - x0) * a, py(a) + 3); }
+      return;
+    }
+    K.strokeStyle = t === "flores" ? "#4f7a36" : "rgba(60,46,38,0.75)"; K.lineWidth = 1; K.beginPath(); K.moveTo(x0, y); K.quadraticCurveTo((x0 + x1) / 2, y + 15, x1, y); K.stroke();
+    for (let i = 0; i < n; i++) {
+      const u = (i + 0.5) / n, x = x0 + (x1 - x0) * u, v = py(u), q = Math.floor(hsh(k, 50 + i) * 97);
+      if (t === "ropa") {
+        const c = ROPA[q % ROPA.length], m = q % 3;
+        if (m === 0) { P(c, x - 5, v, x + 5, v, x + 7, v + 4, x + 4, v + 5, x + 4, v + 12, x - 4, v + 12, x - 4, v + 5, x - 7, v + 4); } // camiseta
+        else if (m === 1) { R(x - 4, v, 8, 13, c); R(x - 0.5, v + 5, 1, 8, "#6b5a4a"); } // pantalón
+        else { R(x - 5, v, 10, 10, c); R(x - 5, v + 7, 10, 1.4, "#c9b9a0"); } // toalla
+      } else if (t === "picado") { const c = PICADO[(k + i + 400) % 4]; P(c, x - 6, v, x + 6, v, x + 6, v + 9, x + 3, v + 12, x, v + 9, x - 3, v + 12, x - 6, v + 9); E(x, v + 5, 1.8, 1.8, "#fff4d8"); }
+      else if (t === "farol") { const c = N > 0.4 ? "#ff6a4a" : "#d8352a"; R(x - 0.5, v, 1, 3, "#5a4030"); E(x, v + 7, 4.2, 4.8, c); R(x - 2.4, v + 2, 4.8, 1.4, "#f2c14e"); R(x - 2.4, v + 10.8, 4.8, 1.4, "#f2c14e"); if (N > 0.4) E(x, v + 7, 2, 2.6, "#ffd9a0"); }
+      else if (t === "feria") { const c = COLES[(k + i + 500) % 5]; R(x - 0.5, v, 1, 2, "#5a4030"); E(x, v + 6, 4.6, 4.2, c); E(x, v + 6, 1.8, 4.2, "#ffffff"); }
+      else if (t === "flores") E(x, v + 1, 2.8, 2.6, i % 2 ? "#f28c1e" : "#ffc02e");
+      else if (t === "banderin") P(COLES[(k + i + 500) % 5], x - 4, v - 1, x + 4, v - 1, x, v + 8);
+      else { if (N > 0.35) { K.fillStyle = "rgba(255,214,130," + 0.3 * Math.min(1, (N - 0.35) / 0.3) + ")"; K.beginPath(); K.arc(x, v + 3, 6, 0, TAU); K.fill(); } E(x, v + 3, 1.9, 2.3, N > 0.35 ? "#ffe6a6" : "#fff3cf"); }
+    }
+  }
+  // Estados Unidos: el depósito de agua de las azoteas
+  function deposito(x, y) {
+    for (const d of [-9, 0, 9]) L("#5a4030", 1.8, x + d, y + 2, x + d * 0.8, y - 12);
+    P("#8a5f3c", x - 11, y - 12, x + 11, y - 12, x + 10, y - 32, x - 10, y - 32); P("#6f4a2e", x + 4, y - 12, x + 11, y - 12, x + 10, y - 32, x + 4, y - 32);
+    L("#4a3322", 1, x - 10.8, y - 18, x + 10.8, y - 18); L("#4a3322", 1, x - 10.4, y - 26, x + 10.4, y - 26);
+    P("#5d4632", x - 12.5, y - 32, x + 12.5, y - 32, x, y - 42);
   }
   function drawNear(pal) {
     const f = 0.5, W = 120, p0 = S.scroll * f, segs = segsFor(f), b = GT;
@@ -862,20 +940,31 @@
     for (let pass = 0; pass < 2; pass++) for (let k = k0; k <= k1; k++) {
       const x = k * W - p0, c = segs[segAt(segs, k * W + W / 2)].c;
       if (c < 0) continue;
-      const C = ROUTE[c], r = hsh(k, 11);
+      const C = ROUTE[c], r = hsh(k, 11); S.nevado = !!(S.nieva && S.nieva(c));
       if (pass === 0) { if (r < C.tp + 0.35) TREE[C.trees[Math.floor(hsh(k, 12) * C.trees.length)]](x + 8 + hsh(k, 13) * 10, b); }
-      else if (r >= C.tp) { const w = W - 22 - hsh(k, 14) * 16; HOUSE[C.hs](x + 18, b, w, ((k % 997) + 997) % 997, C); }
+      else if (r >= C.tp) { const w = W - 22 - hsh(k, 14) * 16; sombraCasa(x + 18, b, w); if (C.id === "us" && hsh(k, 33) < 0.45) deposito(x + 18 + w * 0.68, b - 84); HOUSE[C.hs2 && hsh(k, 21) < 0.38 ? C.hs2 : C.hs](x + 18, b, w, ((k % 997) + 997) % 997, C); pieCasa(x + 18, b, w); }
+    }
+    if (!S.baja) for (let k = k0 - 1; k <= k1; k++) { // de casa a casa, si las dos son del mismo país
+      const c = segs[segAt(segs, k * W + W / 2)].c;
+      if (c < 0 || c !== segs[segAt(segs, (k + 1) * W + W / 2)].c) continue;
+      const C = ROUTE[c], t = TIRAS[C.id];
+      if (!t || hsh(k, 11) < C.tp || hsh(k + 1, 11) < C.tp || hsh(k, 31) > 0.62) continue;
+      const x = k * W - p0, w = W - 22 - hsh(k, 14) * 16;
+      tira(t, x + 18 + w - 12, x + 138 + 12, b - 43, k);
     }
   }
 
   // Dibuja todo el paisaje de la vuelta al mundo (debajo van el suelo y las columnas del juego).
   function draw(ctx, info) {
-    K = ctx; LW = info.W; LH = info.H; GT = info.gt; S.scroll = info.scroll; N = info.night;
+    K = ctx; LW = info.W; LH = info.H; GT = info.gt; S.scroll = info.scroll; N = info.night; S.nieva = info.nieva; S.baja = info.baja;
     memo.clear();
     tidy(info.scroll);
-    const pal = info.pal;
+    const pal = info.pal; S.pal = pal;
     drawFar(0.07, GT - 92, true, pal);
     drawFar(0.1, GT - 64, false, pal);
+    if (!info.baja) { const b = pal.bottom, a = 0.42 * (1 - N * 0.35), g = K.createLinearGradient(0, GT - 175, 0, GT - 20);
+      g.addColorStop(0, "rgba(" + b + ",0)"); g.addColorStop(0.75, "rgba(" + b + "," + a + ")"); g.addColorStop(1, "rgba(" + b + "," + a * 0.6 + ")");
+      K.fillStyle = g; K.fillRect(0, GT - 175, LW, 175); }
     drawMid(pal);
     drawNear(pal);
     HA = 0;

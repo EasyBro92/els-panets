@@ -37,6 +37,7 @@
         : '<div class="aEmpty">Nadie ha jugado todavía hoy. ¡Sé el primero!</div>';
     }).catch(() => { $("rtTop").innerHTML = '<div class="aEmpty">No se pudo cargar. Revisa la conexión.</div>'; });
   }
+  let diaJugado = "";
   async function playDaily() {
     const day = EP.todayKey();
     let rv = null;
@@ -46,7 +47,8 @@
       if (top) { const y = await lb().dailyGhost(day, top.id); if (y && y.length) rv = { name: top.name, score: top.score, y }; }
     } catch (e) {}
     ov.classList.add("hidden");
-    EP.startMode("diario", EP.dailySeed(), rv);
+    diaJugado = day; // aunque se acabe pasada la medianoche, la marca es del día en que se empezó
+    EP.startMode("diario", EP.dailySeed(day), rv);
   }
 
   // ---------- retar a un amigo ----------
@@ -67,6 +69,8 @@
   }
   // ventana: «Fulano te reta»
   function showAccept(r) {
+    // en plena partida no se tapa la pantalla: se espera a que acabe
+    if (document.body.classList.contains("enJuego")) { setTimeout(() => showAccept(r), 1000); return; }
     $("rtAcceptTxt").textContent = r.name + " te reta: ha hecho " + r.score + " puntos en este recorrido. ¿Le ganas?";
     $("rtAccept").classList.remove("hidden");
     $("rtAcceptGo").onclick = () => {
@@ -89,7 +93,7 @@
     const url = (location.hostname === "els.panets" ? "https://easybro92.github.io/els-panets/" : location.origin + location.pathname.replace(/index\.html$/, "")) + "?reto=" + code;
     const msg = "¡Te reto en Els Panets! He hecho " + info.score + " puntos. ¿Me ganas? Código: " + code + " · " + url;
     $("rtShareCode").textContent = code;
-    txt.textContent = "Pásale este código a tu amigo. En Retos → Retar a un amigo lo escribe y vuela contra tu fantasma.";
+    txt.textContent = "Pásale este código a tu amigo. Que entre en Carreras → «Un amigo», escriba el código y vuele contra tu fantasma.";
     const wa = $("rtShareWa");
     wa.href = "https://wa.me/?text=" + encodeURIComponent(msg);
     wa.classList.remove("hidden");
@@ -141,6 +145,8 @@
     $("rtTurnEnd").classList.remove("hidden");
     $("rtTurn").classList.remove("hidden");
   });
+  // «atrás» cierra la ventana entre turnos: al tocar, vuelve
+  EP.on("turnoSeguir", () => { if (turns) $("rtTurn").classList.remove("hidden"); });
   $("rtTurnEnd").addEventListener("click", () => { $("rtTurn").classList.add("hidden"); turns = null; if (EP.goHome) EP.goHome(); });
 
   body.addEventListener("click", (e) => {
@@ -153,7 +159,7 @@
   EP.on("partidaFin", (d) => {
     if (d.mode !== "diario" || !lb() || !lb().submitDaily) return;
     if (!d.name) return; // sin nombre no sale en la lista (se pide al batir un récord)
-    lb().submitDaily(EP.todayKey(), d.name, d.score, d.flag, d.y);
+    lb().submitDaily(diaJugado || EP.todayKey(), d.name, d.score, d.flag, d.y);
   });
 
   // ¿se ha abierto el juego con un enlace de reto? (?reto=ABCDE)

@@ -370,7 +370,7 @@ async function renderFriends() {
 }
 async function renderDuels() {
   titleEl.textContent = "Ranking de duelos";
-  bodyEl.innerHTML = `<p class="rtInfo">Quién ha ganado más partidas en directo.</p><div id="cuTop" class="rtTop"><div class="aEmpty">Cargando…</div></div><button type="button" class="ghostBtn" data-go="perfil">Volver</button>`;
+  bodyEl.innerHTML = `<p class="rtInfo">Quién ha ganado más carreras en línea.</p><div id="cuTop" class="rtTop"><div class="aEmpty">Cargando…</div></div><button type="button" class="ghostBtn" data-go="perfil">Volver</button>`;
   try {
     const { db, m } = await fire(), me = ses().u;
     const q = await withT(m.getDocs(m.query(m.collection(db, T.U), m.orderBy("w", "desc"), m.limit(20))));
@@ -443,7 +443,7 @@ function showInvite(from, code) {
   if (!s || invFrom === from) return;
   invFrom = from;
   if (!inviteEl) { inviteEl = document.createElement("div"); inviteEl.className = "cuInvite"; document.body.appendChild(inviteEl); }
-  inviteEl.innerHTML = `<b>${esc(from)}</b> te reta en directo<div><button type="button" data-a="1">Jugar</button><button type="button" data-a="0">Ahora no</button></div>`;
+  inviteEl.innerHTML = `<b>${esc(from)}</b> te invita a una carrera<div><button type="button" data-a="1">Jugar</button><button type="button" data-a="0">Ahora no</button></div>`;
   inviteEl.classList.add("on");
   EP.sfx("power");
   inviteEl.onclick = async (e) => {

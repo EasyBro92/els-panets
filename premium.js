@@ -8,7 +8,7 @@
   const API = (window.ElsPanetsPremium = window.ElsPanetsPremium || {});
   const $ = (id) => document.getElementById(id);
   const esc = (t) => String(t == null ? "" : t).replace(/[<>&"']/g, "");
-  const nice = (n) => String(n || "").toLowerCase().replace(/(^|[\s])(\p{L})/gu, (m, a, b) => a + b.toUpperCase()).replace(/ De /g, " de ");
+  const nice = (n) => String(n || "").toLowerCase().replace(/(^|[\s])(\p{L})/gu, (m, a, b) => a + b.toUpperCase()).replace(/ (De|Del|La|El|Y) /g, (m) => m.toLowerCase());
   let box = null, anim = 0;
 
   function stop() { clearInterval(anim); anim = 0; }
@@ -18,7 +18,7 @@
     const all = EP.famosos(), R = EP.FAM_RARITY, have = all.filter((f) => f.own).length;
     let html = `<div class="prTop"><b>${have} de ${all.length}</b> famosos conseguidos<small>Consíguelos con los panets que ganas jugando. Solo cambian tu personaje: no dan ventaja.</small></div>`;
     for (let r = R.length - 1; r >= 0; r--) {
-      html += `<div class="prGroup" style="--r:${R[r].color}">${"★".repeat(r + 1)} ${esc(R[r].name)}s</div><div class="prGrid">` +
+      html += `<div class="prGroup" style="--r:${R[r].color}">${"★".repeat(r + 1)} ${esc(/n$/.test(R[r].name) ? "Comunes" : R[r].name + "s")}</div><div class="prGrid">` +
         all.filter((f) => f.rar === r).map((f) => `<button type="button" class="prTile${f.own ? " own" : ""}" style="--r:${R[r].color}" data-f="${f.id}">
           <canvas width="150" height="150" data-i="${f.i}"></canvas><b>${esc(nice(f.name))}</b><small>${f.own ? "✓ Tuyo" : f.price}</small></button>`).join("") + "</div>";
     }

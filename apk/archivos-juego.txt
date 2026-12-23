@@ -7,6 +7,7 @@ comidas.js
 famosos.js
 premium.js
 cuenta.js
+musica.js
 game.js
 extras.js
 progreso.js

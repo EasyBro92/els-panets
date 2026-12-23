@@ -33,7 +33,7 @@
       <div class="nameTitle">Ranking mundial</div>
       <div id="lbTabs" class="tabs hidden"><button type="button" data-tab="jugadores">Jugadores</button><button type="button" data-tab="paises">Países</button></div>
       <ol id="leaderboardList" class="lbList"><li class="lbEmpty">Cargando…</li></ol>
-      <button id="leaderboardClose">Cerrar</button>
+      <button id="leaderboardClose" class="ghostBtn" type="button">Cerrar</button>
     </div>
   </div>
   <!-- 03/11/2026: crear tu personaje y el admin -->
@@ -112,7 +112,7 @@
       <div id="passSub" class="nameSubtitle"></div>
       <div id="passGrid" class="passGrid"></div>
       <p id="passMsg" class="boxMsg"></p>
-      <button id="passClose" class="bigBtn" type="button">Cerrar</button>
+      <button id="passClose" class="ghostBtn" type="button">Cerrar</button>
     </div>
   </div>
   <!-- 16/11/2026: ajustes -->
@@ -147,7 +147,7 @@
       </div>
       <div id="setPage" class="setPage hidden"></div>
       <button id="setBack" class="ghostBtn hidden" type="button">Volver</button>
-      <button id="setClose" class="bigBtn" type="button">Cerrar</button>
+      <button id="setClose" class="ghostBtn" type="button">Cerrar</button>
     </div>
   </div>
   <!-- 17/11/2026: misiones, logros, álbum y estadísticas (progreso.js) -->
@@ -157,7 +157,7 @@
       <div id="progTabs" class="tabs"><button type="button" data-tab="misiones" class="on">Misiones</button><button type="button" data-tab="logros">Logros</button><button type="button" data-tab="album">Álbum</button><button type="button" data-tab="datos">Datos</button></div>
       <div id="progBody" class="progBody"></div>
       <div id="picView" class="picView hidden"><img id="picImg" alt="" /><p id="picInfo"></p><div class="picBtns"><button id="picDel" type="button" class="ghostBtn">Borrar</button><button id="picClose" type="button" class="bigBtn">Volver</button></div></div>
-      <button id="progClose" class="bigBtn" type="button">Cerrar</button>
+      <button id="progClose" class="ghostBtn" type="button">Cerrar</button>
     </div>
   </div>
   <!-- 17/11/2026: pantalla de personajes (personajes.js) -->
@@ -166,7 +166,7 @@
       <div class="nameTitle">Personajes</div>
       <div id="charsGrid" class="charsGrid"></div>
       <div id="charDetail" class="charDetail"></div>
-      <button id="charsClose" class="bigBtn" type="button">¡A jugar!</button>
+      <button id="charsClose" class="ghostBtn" type="button">Listo</button>
     </div>
   </div>
   <!-- 17/11/2026: historia (historia.js) -->
@@ -190,8 +190,8 @@
   <!-- 17/11/2026: retos (retos.js) -->
   <div id="retosOverlay" class="overlay hidden">
     <div class="nameCard wideCard retosCard">
-      <div class="nameTitle">Retos</div>
-      <div id="retosTabs" class="tabs"><button type="button" data-tab="directo" class="on">En directo</button><button type="button" data-tab="diario">Del día</button><button type="button" data-tab="amigo">Un amigo</button><button type="button" data-tab="turnos">Por turnos</button></div>
+      <div class="nameTitle">Carreras y retos</div>
+      <div id="retosTabs" class="tabs"><button type="button" data-tab="directo" class="on">Carrera</button><button type="button" data-tab="diario">Del día</button><button type="button" data-tab="amigo">Un amigo</button><button type="button" data-tab="turnos">Por turnos</button></div>
       <div id="retosBody" class="retosBody"></div>
       <button id="retosClose" class="ghostBtn" type="button">Volver</button>
     </div>
@@ -203,7 +203,7 @@
       <button id="cuClose" class="ghostBtn" type="button">Cerrar</button></div>
   </div>
   <div id="liveOverlay" class="overlay hidden">
-    <div class="nameCard liveCard"><div id="liveTitle" class="nameTitle">En directo</div><div id="liveBody" class="liveBody"></div>
+    <div class="nameCard liveCard"><div id="liveTitle" class="nameTitle">Carrera</div><div id="liveBody" class="liveBody"></div>
       <div id="lvEmo" class="lvEmo hidden"></div>
       <button id="liveLeave" class="ghostBtn" type="button">Salir de la sala</button></div>
   </div>
@@ -227,9 +227,10 @@
     <div class="nameCard">
       <div class="nameTitle">Instalar Els Panets</div>
       <div id="installSteps" class="installSteps"></div>
-      <button id="installClose">Cerrar</button>
+      <button id="installClose" class="ghostBtn" type="button">Cerrar</button>
     </div>
   </div>
+  <div id="turnPhone"><div><svg viewBox="0 0 64 64" width="72" height="72" aria-hidden="true"><rect x="20" y="8" width="24" height="44" rx="5" fill="#fff" stroke="#3b2414" stroke-width="4"/><circle cx="32" cy="45" r="2.5" fill="#3b2414"/></svg><b>Pon el móvil de pie para jugar</b></div></div>
 </div>
 <script>
 // Botón para instalar el juego en Android y iPhone (solo en la web, no en la app)
@@ -277,6 +278,7 @@
 <script src="mundo.js"></script>
 <script src="pilares.js"></script>
 <script src="comidas.js"></script>
+<script src="musica.js"></script>
 <script src="game.js"></script>
 <script src="extras.js"></script>
 <script src="progreso.js"></script>

@@ -1172,10 +1172,14 @@ window.ElsPanetsCalle = (function () {
   };
 
   const SPAN_A = 1180, SPAN_C = 1500;
+  const azar = (a, b) => { const s = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453; return s - Math.floor(s); };
   function row(list, span, y, s, scroll, t, W_) {
     for (let i = 0; i < list.length; i++) {
       const e = list[i], k = (e.s || 1) * s;
-      const x = mod(e.b + e.v * t - scroll, span) - 150;
+      // en cada vuelta sale en otro sitio y a veces no sale (el cambio cae siempre fuera de la pantalla)
+      const q = e.b + e.v * t - scroll, h = azar(Math.floor(q / span), i + list.length * 7 + span);
+      if (h < 0.28) continue;
+      const x = mod(q, span) - 150 - 260 * (h - 0.28);
       if (x < -(e.w * k) - 6 || x > W_ + e.w * k + 6) continue;
       if (e.delfin != null) { dolphin(x, y - 5, e.delfin); continue; }
       c.save();
