@@ -1799,7 +1799,8 @@
   function finishCrash() {
     if (level) { finishLevel(false); overMsgs = []; setState(STATE.DYING); return; }
     settleRun();
-    overMsgs = runMode === "turnos" ? [] : buildOverMessages();
+    const sem = window.ElsPanetsSemana ? window.ElsPanetsSemana.apunta(score, runMode) : null; // clasificación semanal
+    overMsgs = runMode === "turnos" ? [] : buildOverMessages(sem);
     // reto de un amigo: ¿le has ganado?
     if (runMode === "reto" && rival) overMsgs.unshift(score > rival.score ? { txt: "¡Le has ganado a " + rival.name + "! (" + rival.score + ")", color: "#7dff9a" }
       : score === rival.score ? { txt: "¡Empate con " + rival.name + "!", color: "#ffd23f" } : { txt: rival.name + " te gana: " + rival.score + " puntos", color: "#fff" });
@@ -1869,7 +1870,7 @@
     const km = kmOf(i);
     return { txt: faltan(KM_NEXT - km) + " para viajar a " + next.name, color: "#fff", bar: clamp(km / KM_NEXT, 0.02, 1) };
   }
-  function buildOverMessages() {
+  function buildOverMessages(sem) {
     const out = [], nuevo = unlockedNow(), viaje = tripMessage();
     if (nuevo) out.push(nuevo);
     if (runStamps.length) out.push({ txt: (runStamps.length > 1 ? "Sellos nuevos: " : "Sello nuevo: ") + runStamps.slice(-2).join(" y ") + (runStamps.length > 2 ? " y " + (runStamps.length - 2) + " más" : ""), color: "#ffd23f" });
@@ -1884,7 +1885,9 @@
     }
     const lb = window.TacoLeaderboard, me = lb && lb.myId ? lb.myId() : null;
     const others = (rankCache || []).filter((r) => r.id !== me && typeof r.score === "number" && r.name);
-    if (others.length && score > 0) {
+    if (sem && sem.alto) out.splice(nuevo ? 1 : 0, 0, sem); // adelantas a un amigo esta semana
+    else if (sem) out.push(sem);
+    if (others.length && score > 0 && (!sem || newBest)) {
       const passed = newBest ? others.filter((r) => r.score >= prevBest && r.score < score).sort((a, b) => b.score - a.score) : [];
       if (passed.length) out.push({ txt: "¡Has adelantado a " + cleanName(passed[0].name) + (passed.length > 1 ? " y " + (passed.length - 1) + " más" : "") + "!", color: "#7dff9a" });
       else {
@@ -2113,22 +2116,30 @@
   }
 
   const lbTabs = document.getElementById("lbTabs");
-  let lbMode = "jugadores";
+  const lbWeek = document.getElementById("lbWeek");
+  let lbMode = "";
   lbTabs.addEventListener("click", (e) => {
     const b = e.target.closest("button[data-tab]");
     if (!b) return;
-    lbMode = b.dataset.tab; snd.click(); showLeaderboard();
+    snd.click(); showLeaderboard(b.dataset.tab);
   });
 
-  function showLeaderboard() {
+  function showLeaderboard(mode) {
     lbOverlay.classList.remove("hidden");
+    const cfg = adminConfig(), sem = window.ElsPanetsSemana, cta = window.ElsPanetsCuenta;
+    // la primera vez, o si hay un aviso, se abre por los amigos (si los tienes)
+    if (mode) lbMode = mode;
+    else if (sem && sem.aviso()) lbMode = "amigos";
+    else if (!lbMode) lbMode = cta && cta.user() && cta.friends().length ? "amigos" : "jugadores";
+    // el ranking por países y la bandera junto al nombre los enciende el admin
+    if (lbMode === "paises" && !cfg.rankingPaises) lbMode = "jugadores";
+    lbTabs.querySelector('[data-tab="paises"]').classList.toggle("hidden", !cfg.rankingPaises);
+    for (const b of lbTabs.querySelectorAll("button")) b.classList.toggle("on", b.dataset.tab === lbMode);
+    lbWeek.classList.toggle("hidden", lbMode !== "amigos");
+    lbList.classList.toggle("hidden", lbMode === "amigos");
+    if (lbMode === "amigos") { if (sem) sem.abre(lbWeek); return; }
     lbList.innerHTML = '<li class="lbEmpty">Cargando…</li>';
     if (!window.TacoLeaderboard) { lbList.innerHTML = '<li class="lbEmpty">Sin conexión al ranking</li>'; return; }
-    const cfg = adminConfig();
-    // el ranking por países y la bandera junto al nombre los enciende el admin
-    if (!cfg.rankingPaises) lbMode = "jugadores";
-    lbTabs.classList.toggle("hidden", !cfg.rankingPaises);
-    for (const b of lbTabs.querySelectorAll("button")) b.classList.toggle("on", b.dataset.tab === lbMode);
     const me = window.TacoLeaderboard.myId ? window.TacoLeaderboard.myId() : null;
     const note = '<li class="lbEmpty lbNote">Los 50 mejores. Se actualiza cada 10 minutos.</li>';
     if (lbMode === "paises") {
@@ -6717,6 +6728,12 @@
     }
     if ((state === STATE.START && fontReady) || (state === STATE.OVER && !raceOn())) {
       roundIcon(u.rank, iconTrophy);
+      const sem = window.ElsPanetsSemana ? window.ElsPanetsSemana.aviso() : 0; // premio de la semana o alguien que quiere competir
+      if (sem) {
+        ctx.fillStyle = "#d63a32"; ctx.beginPath(); ctx.arc(u.rank.x + 16, u.rank.y - 15, 9, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.stroke();
+        text(String(sem), u.rank.x + 16, u.rank.y - 14, 13, "#fff");
+      }
       // misiones y logros, con un aviso rojo si hay algo que cobrar
       const pend = state === STATE.OVER && window.ElsPanetsProgreso ? window.ElsPanetsProgreso.pending() : 0;
       if (state === STATE.OVER) roundIcon(u.misiones, iconMissions);
@@ -7301,6 +7318,7 @@
     on: (ev, f) => (listeners[ev] = listeners[ev] || []).push(f),
     addHucha: (n) => { if (n > 0) addHucha(n); },
     best: () => best,
+    openRanking: showLeaderboard,
     POWERS, UPGRADABLE, UPGRADE_COSTS, START_COSTS,
     upgrades: () => upgrades, buyUpgrade, buyStartPower, startPower: () => store.get(START_KEY, ""),
     drawPowerTo: (cv, k) => {
@@ -7370,7 +7388,7 @@
     charName: (id) => { const c = CHARACTERS.find((x) => x.id === id); return !c ? id : c.custom ? (c.name ? niceName(c.name) : "Tu personaje") : c.name ? niceName(c.name) : "El gris"; },
     sfx: (n) => { try { if (snd[n]) snd[n](); } catch (e) {} },
     // Ajustes (16/11/2026)
-    VERSION: 55,
+    VERSION: 56,
     settings: () => ({ volMusica: musicOn ? Math.round(musicVol * 100) : 0, volEfectos: sfxOn ? Math.round(sfxVol * 100) : 0, ahorro: saveOn, calma: calmOn, musica: musicOn, efectos: sfxOn, vibracion: vibraOn, destellos: softFlash, calidadBaja: lowQ, descanso: restOn, nombre: store.get(NAME_KEY, "") || "", mejor: best }),
     setMusic: (on) => { setMusic(on); if (on) startMusic(); },
     setSfx,

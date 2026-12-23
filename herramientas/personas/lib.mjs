@@ -28,12 +28,12 @@ export async function close() { saveDb(); if (browser) await browser.close(); }
 const FAKE = `(() => {
   const call = (op, a, b) => window.__fdb(op, a, b);
   const m = {
-    doc: (d, c, id) => ({ p: c + "/" + id, id }),
+    doc: (d, ...s) => ({ p: s.join("/"), id: s[s.length - 1] }),
     serverTimestamp: () => Date.now(),
     getDoc: async (r) => { const d = await call("get", r.p); return { exists: () => d != null, data: () => d, id: r.id }; },
     deleteDoc: async (r) => { await call("del", r.p); },
     writeBatch: () => { const ops = []; return { set: (r, v) => ops.push(["s", r.p, v]), update: (r, v) => ops.push(["u", r.p, v]), delete: (r) => ops.push(["d", r.p]), commit: async () => { await call("batch", ops); } }; },
-    collection: (d, c) => ({ c }), query: (c) => c, orderBy: () => 0, limit: () => 0,
+    collection: (d, ...s) => ({ c: s.join("/") }), query: (c) => c, orderBy: () => 0, limit: () => 0,
     getDocs: async (q) => { const a = await call("list", q.c); return { forEach: (f) => a.forEach(([id, v]) => f({ id, data: () => v })) }; },
   };
   window.__cuentaFake = { db: {}, m };

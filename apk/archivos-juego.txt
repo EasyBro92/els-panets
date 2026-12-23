@@ -14,6 +14,7 @@ progreso.js
 personajes.js
 historia.js
 retos.js
+semana.js
 directo.js
 qrcode.js
 firebase-leaderboard.js

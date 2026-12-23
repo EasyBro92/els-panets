@@ -433,7 +433,8 @@
       <p><b>Si retas a un amigo:</b> tu nombre, tu puntuación y el recorrido de esa partida, para quien tenga el código.</p>
       <p><b>Si corres en línea:</b> mientras estás en la carrera, tu nombre, tu personaje, su bandera, por dónde vas y tu altura, para quien corra contigo. Se borra al salir (y si no, al día siguiente).</p>
       <p><b>Para saber cuánto se juega:</b> ese nombre, tu personaje, su bandera y los minutos que el juego está abierto (el total y los de cada día de los últimos 30 días). Solo lo ve el administrador del juego.</p>
-      <p><b>Si creas una cuenta:</b> tu nombre de usuario, tu partida guardada (récord, panets, premios y personajes) y, para el perfil que pueden ver los demás, tu personaje, tu récord y tus carreras ganadas. La contraseña no se envía nunca: solo una huella de la que no se puede sacar. No pedimos correo.</p>
+      <p><b>Si creas una cuenta:</b> tu nombre de usuario, tu partida guardada (récord, panets, premios y personajes) y, para el perfil que pueden ver los demás, tu personaje, tu récord, tus carreras ganadas y tus puntos de esta semana y de la anterior. La contraseña no se envía nunca: solo una huella de la que no se puede sacar. No pedimos correo.</p>
+      <p><b>Si añades a un amigo:</b> un aviso con tu usuario, para que te añada. Se borra cuando contesta.</p>
       <p><b>Una llave secreta al azar,</b> para que nadie pueda cambiar tu récord ni tu nombre. No dice quién eres.</p>
       <p>Se guarda en Firebase, un servicio de Google.</p>
       <h4>Borrarlo</h4>

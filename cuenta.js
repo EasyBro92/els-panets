@@ -18,13 +18,13 @@ const ls = {
   del(k) { try { localStorage.removeItem(k); } catch (e) {} },
 };
 const withT = (p, ms) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error("sin-red")), ms || 12000))]);
-const T = { U: "elsPanetsUsuarios", C: "elsPanetsCuentas", S: "elsPanetsSellos", A: "elsPanetsAcceso", P: "elsPanetsPartidas" };
+const T = { U: "elsPanetsUsuarios", C: "elsPanetsCuentas", S: "elsPanetsSellos", A: "elsPanetsAcceso", P: "elsPanetsPartidas", Q: "elsPanetsPeticiones" };
 const SES_KEY = "elsPanetsCuenta", BASE_KEY = "elsPanetsCuentaBase", FRIENDS_KEY = "elsPanetsAmigos", DUEL_KEY = "elsPanetsDuelos", DUEL_DAY_KEY = "elsPanetsDuelosHoy";
 
 // ---------- qué se guarda en la cuenta y cómo se junta entre móviles ----------
 const SPEND_KEY = "elsPanetsHucha", RANK_KEY = "elsPanetsLlave";
 const MAX_KEYS = ["elsPanetsBest", "elsPanetsBestComidas"];
-const DEEP_KEYS = ["elsPanetsCosas", "elsPanetsPasaporte", "elsPanetsFamosos", "elsPanetsMejoras", "elsPanetsLogros", "elsPanetsHistoria", "elsPanetsDatos", DUEL_KEY];
+const DEEP_KEYS = ["elsPanetsCosas", "elsPanetsPasaporte", "elsPanetsFamosos", "elsPanetsMejoras", "elsPanetsLogros", "elsPanetsHistoria", "elsPanetsDatos", "elsPanetsSemana", DUEL_KEY];
 const LAST_KEYS = ["elsPanetsPlayerName", "elsPanetsCharacter", "elsPanetsPuesto", "elsPanetsPropio", "elsPanetsDiario", FRIENDS_KEY, RANK_KEY];
 const isSynced = (k) => k === SPEND_KEY || MAX_KEYS.includes(k) || DEEP_KEYS.includes(k) || LAST_KEYS.includes(k) || k.startsWith("elsPanetsRopa_");
 function readAll() {
@@ -108,6 +108,7 @@ function perfil(m, s) {
   const p = EP.playerInfo(), d = duels();
   const o = { n: s.n, c: String(ls.get("elsPanetsCharacter") || p.char || "gris").slice(0, 24), best: Math.max(0, Math.min(9999, Math.floor(Number(ls.get("elsPanetsBest")) || 0))), w: d.w, l: d.l, ts: m.serverTimestamp() };
   if (p.flag) o.f = String(p.flag).slice(0, 8);
+  if (window.ElsPanetsSemana) Object.assign(o, window.ElsPanetsSemana.perfil()); // la clasificación semanal
   return o;
 }
 
@@ -189,6 +190,7 @@ async function register(name, pass, pass2) {
   ls.set(BASE_KEY, JSON.stringify(data));
   view = "codigo"; newRec = rec;
   render();
+  takeLink();
   return "";
 }
 async function login(name, pass) {
@@ -261,6 +263,13 @@ async function deleteAccount() {
   const s = ses();
   if (!s) return;
   const { db, m } = await fire(), row = await withT(m.getDoc(m.doc(db, T.P, s.sid)));
+  // primero, los avisos de amistad: los que mandé y los que me mandaron
+  await loadRequests();
+  const av = m.writeBatch(db);
+  av.set(m.doc(db, T.S, s.u), { clave: s.clave, ts: m.serverTimestamp() });
+  for (const u of friends()) av.delete(m.doc(db, T.Q, u, "de", s.u));
+  for (const u of allReq) av.delete(m.doc(db, T.Q, s.u, "de", u));
+  await withT(av.commit());
   const b = m.writeBatch(db);
   b.set(m.doc(db, T.S, s.u), { clave: s.clave, ts: m.serverTimestamp() });
   b.delete(m.doc(db, T.U, s.u));
@@ -273,6 +282,80 @@ async function deleteAccount() {
   await withT(m.deleteDoc(m.doc(db, T.C, s.u)));
   await withT(m.deleteDoc(m.doc(db, T.S, s.u))).catch(() => {});
   ls.del(SES_KEY); ls.del(BASE_KEY);
+}
+
+// ---------- amigos: perfiles y avisos de amistad (23/12/2026) ----------
+// elsPanetsPeticiones/{a quién}/de/{quién}: al añadir a alguien le llega un aviso para que te añada.
+// Solo lo puede escribir quién lo manda, y lo borran los dos.
+const NO_KEY = "elsPanetsNoAmigos", LINK_KEY = "elsPanetsAmigoEnlace", MAX_FRIENDS = 30;
+let reqs = [], allReq = [];
+const friendRows = async () => {
+  const { db, m } = await fire();
+  return withT(Promise.all(friends().map((u) => m.getDoc(m.doc(db, T.U, u)).then((d) => [u, d.exists() ? d.data() : null]))));
+};
+async function loadRequests() {
+  const s = ses();
+  if (!s) { reqs = allReq = []; return reqs; }
+  const { db, m } = await fire();
+  const q = await withT(m.getDocs(m.query(m.collection(db, T.Q, s.u, "de"), m.limit(30)))), no = readJ(NO_KEY, []), fr = friends();
+  allReq = []; q.forEach((d) => { if (/^[a-z0-9_]{3,12}$/.test(d.id) && d.id !== s.u) allReq.push(d.id); });
+  reqs = allReq.filter((u) => !fr.includes(u) && !no.includes(u));
+  const viejas = allReq.filter((u) => !reqs.includes(u));
+  if (viejas.length) dropRequests(viejas).catch(() => {});
+  return reqs;
+}
+async function dropRequests(list) {
+  const s = ses(), { db, m } = await fire(), b = m.writeBatch(db);
+  b.set(m.doc(db, T.S, s.u), { clave: s.clave, ts: m.serverTimestamp() });
+  for (const u of list) b.delete(m.doc(db, T.Q, s.u, "de", u));
+  await withT(b.commit());
+  allReq = allReq.filter((u) => !list.includes(u));
+}
+async function sendRequest(u) {
+  const s = ses(), { db, m } = await fire(), b = m.writeBatch(db);
+  b.set(m.doc(db, T.S, s.u), { clave: s.clave, ts: m.serverTimestamp() });
+  b.set(m.doc(db, T.Q, u, "de", s.u), { ts: m.serverTimestamp() });
+  await withT(b.commit());
+}
+const tellWeek = (t) => { if (window.ElsPanetsSemana) window.ElsPanetsSemana.cambio(t); };
+const saveFriends = (list) => { ls.set(FRIENDS_KEY, JSON.stringify(list)); soon(1000); };
+// contestar a «quiere competir contigo»
+async function answer(u, yes) {
+  const list = friends();
+  if (yes) {
+    if (!list.includes(u)) { if (list.length >= MAX_FRIENDS) throw new Error("lleno"); saveFriends(list.concat(u)); }
+  } else ls.set(NO_KEY, JSON.stringify(readJ(NO_KEY, []).filter((x) => x !== u).concat(u).slice(-60)));
+  reqs = reqs.filter((x) => x !== u);
+  await dropRequests([u]).catch(() => {}); // si no hay red, se borra la próxima vez
+}
+// añade a alguien que existe y le avisa; devuelve "" o lo que ha pasado
+async function makeFriend(u) {
+  const s = ses(), list = friends();
+  if (!/^[a-z0-9_]{3,12}$/.test(u)) return "Escribe su usuario.";
+  if (u === s.u) return "Ese eres tú.";
+  if (list.includes(u)) return "Ya lo tienes en tus amigos.";
+  if (list.length >= MAX_FRIENDS) return "Ya tienes 30 amigos, el máximo.";
+  try {
+    const { db, m } = await fire();
+    if (!(await withT(m.getDoc(m.doc(db, T.U, u)))).exists()) return "No hay nadie con ese usuario.";
+  } catch (e) { return "No se pudo buscar. Revisa la conexión."; }
+  ls.set(NO_KEY, JSON.stringify(readJ(NO_KEY, []).filter((x) => x !== u)));
+  saveFriends(list.concat(u));
+  if (reqs.includes(u)) { reqs = reqs.filter((x) => x !== u); dropRequests([u]).catch(() => {}); }
+  else await sendRequest(u).catch(() => {});
+  return "";
+}
+// un enlace «?amigo=usuario»: si aún no hay cuenta, se guarda hasta que la haya
+const linkFriend = () => { const u = normUser(ls.get(LINK_KEY)); return /^[a-z0-9_]{3,12}$/.test(u) ? u : ""; };
+const pending = () => (ses() ? "" : linkFriend());
+async function takeLink() {
+  const u = linkFriend();
+  if (!u || !ses()) return "";
+  const err = await makeFriend(u);
+  if (err && /conexión/.test(err)) return ""; // otra vez al abrir
+  ls.del(LINK_KEY);
+  if (!err) tellWeek("¡" + u + " ya está en tu clasificación!");
+  return err ? "" : u;
 }
 
 // ---------- duelos en directo: victorias y premio ----------
@@ -356,12 +439,11 @@ async function renderFriends() {
   titleEl.textContent = "Amigos";
   const list = friends();
   bodyEl.innerHTML = `<div class="rtCode"><input id="cuAdd" type="text" maxlength="12" autocomplete="off" autocapitalize="off" placeholder="Su usuario" /><button type="button" class="bigBtn" data-do="addFriend">Añadir</button></div>
-    <p id="cuMsg" class="formMsg"></p><div id="cuFriends" class="cuList">${list.length ? '<div class="aEmpty">Cargando…</div>' : '<div class="aEmpty">Añade a tus amigos por su usuario. Para que te lleguen sus retos, añadíos los dos.</div>'}</div>
+    <p id="cuMsg" class="formMsg"></p><div id="cuFriends" class="cuList">${list.length ? '<div class="aEmpty">Cargando…</div>' : '<div class="aEmpty">Añade a tus amigos por su usuario. Les llegará un aviso para que te añadan.</div>'}</div>
     <button type="button" class="ghostBtn" data-go="perfil">Volver</button>`;
   if (!list.length) return;
   try {
-    const { db, m } = await fire();
-    const rows = await withT(Promise.all(list.map((u) => m.getDoc(m.doc(db, T.U, u)).then((d) => [u, d.exists() ? d.data() : null]).catch(() => [u, null]))));
+    const rows = await friendRows();
     if (view !== "amigos") return;
     $("cuFriends").innerHTML = rows.map(([u, p]) => `<div class="cuFr"><canvas width="84" height="84" data-ci="${avatarIdx(p && p.c)}"></canvas><div><b>${esc(p ? p.n : u)}</b><small>${p ? `Récord ${p.best} · ${p.w} victorias` : "Ya no existe"}</small></div>
       ${p ? `<button type="button" class="cuGo" data-reta="${esc(u)}">Retar</button>` : ""}<button type="button" class="cuX" data-quita="${esc(u)}" aria-label="Quitar">✕</button></div>`).join("");
@@ -381,29 +463,21 @@ async function renderDuels() {
   } catch (e) { if ($("cuTop")) $("cuTop").innerHTML = '<div class="aEmpty">No se pudo cargar. Revisa la conexión.</div>'; }
 }
 async function addFriend() {
-  const msg = $("cuMsg"), u = normUser($("cuAdd").value), s = ses(), list = friends();
+  const msg = $("cuMsg"), u = normUser($("cuAdd").value), yaMePidio = reqs.includes(u);
   msg.classList.remove("ok");
-  if (!/^[a-z0-9_]{3,12}$/.test(u)) { msg.textContent = "Escribe su usuario."; return; }
-  if (u === s.u) { msg.textContent = "Ese eres tú."; return; }
-  if (list.includes(u)) { msg.textContent = "Ya lo tienes en tus amigos."; return; }
-  if (list.length >= 30) { msg.textContent = "Ya tienes 30 amigos, el máximo."; return; }
   msg.textContent = "Buscando…";
-  try {
-    const { db, m } = await fire();
-    if (!(await withT(m.getDoc(m.doc(db, T.U, u)))).exists()) { msg.textContent = "No hay nadie con ese usuario."; return; }
-    ls.set(FRIENDS_KEY, JSON.stringify(list.concat(u)));
-    soon(1000);
-    renderFriends();
-    // 28/11/2026: los retos solo llegan entre amigos de los dos lados; que se sepa en el momento
-    const ok = $("cuMsg"); if (ok) { ok.classList.add("ok"); ok.textContent = "¡Añadido! Para que le lleguen tus retos, " + u + " también tiene que añadirte: tu usuario es " + s.u + "."; }
-  } catch (e) { msg.textContent = "No se pudo buscar. Revisa la conexión."; }
+  const err = await makeFriend(u);
+  if (view !== "amigos") return;
+  if (err) { if ($("cuMsg")) $("cuMsg").textContent = err; return; }
+  renderFriends(); tellWeek("");
+  const ok = $("cuMsg"); if (ok) { ok.classList.add("ok"); ok.textContent = yaMePidio ? "¡Ya sois amigos!" : "¡Añadido! A " + u + " le llegará un aviso para que te añada."; }
 }
 
 bodyEl.addEventListener("click", async (e) => {
   const go = e.target.closest("[data-go]");
   if (go) { view = go.dataset.go; EP.sfx("click"); render(); return; }
   const qt = e.target.closest("[data-quita]");
-  if (qt) { ls.set(FRIENDS_KEY, JSON.stringify(friends().filter((u) => u !== qt.dataset.quita))); soon(1000); renderFriends(); return; }
+  if (qt) { saveFriends(friends().filter((u) => u !== qt.dataset.quita)); renderFriends(); tellWeek(""); return; }
   const rt = e.target.closest("[data-reta]");
   if (rt) {
     rt.disabled = true;
@@ -479,5 +553,16 @@ for (const ev of ["partidaFin", "famoso", "caja", "diario", "mejora"]) EP.on(ev,
 document.addEventListener("visibilitychange", () => { if (document.hidden && ses()) { clearTimeout(softT); sync(false); } });
 if (ses()) setTimeout(() => sync(false), 1800);
 setInterval(pollInvites, 20000);
+// ¿se ha abierto con el enlace de un amigo? (?amigo=usuario): se enseña la clasificación en cuanto no haya nada delante
+const linkArg = normUser(new URLSearchParams(location.search).get("amigo"));
+if (/^[a-z0-9_]{3,12}$/.test(linkArg) && !(ses() && (linkArg === ses().u || friends().includes(linkArg)))) ls.set(LINK_KEY, linkArg);
+if (linkFriend()) setTimeout(async () => {
+  if (ses()) { if (!(await takeLink())) return; }
+  else if (linkArg !== linkFriend()) return; // guardado de otro día: basta con el aviso del trofeo
+  const t = setInterval(() => {
+    if (document.body.classList.contains("enJuego") || UI.isOpen()) return;
+    clearInterval(t); EP.openRanking("amigos");
+  }, 400);
+}, 2200);
 
-window.ElsPanetsCuenta = { user: () => { const s = ses(); return s ? s.u : null; }, name: () => { const s = ses(); return s ? s.n : null; }, open, sync, duelo, deleteAccount, _merge: mergeAll };
+window.ElsPanetsCuenta = { user: () => { const s = ses(); return s ? s.u : null; }, name: () => { const s = ses(); return s ? s.n : null; }, open, sync, duelo, deleteAccount, friends, friendRows, loadRequests, requests: () => reqs, pending, answer, avatarIdx, _merge: mergeAll };

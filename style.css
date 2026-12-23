@@ -730,3 +730,31 @@ body.enJuego .progToast, body:has(.overlay:not(.hidden)) .progToast { top: auto;
 #boxClose, #passClose { position: sticky; bottom: 0; z-index: 2; box-shadow: 0 12px 0 8px #fff8ec; }
 #passClose { box-shadow: 0 12px 0 8px #f6efe0; }
 body:has(.overlay:not(.hidden)) .progToast { bottom: calc(92px + env(safe-area-inset-bottom)); }
+/* 23/12/2026 (v56): clasificación semanal entre amigos (semana.js) */
+.lbWeek { text-align: left; margin-top: 6px; }
+.lbWeek .bigBtn, .lbWeek .ghostBtn { width: 100%; box-sizing: border-box; }
+.wkHead { display: flex; justify-content: space-between; align-items: baseline; margin: 6px 4px 0; color: #3b2414; font-size: 18px; }
+.wkHead i { font-style: normal; font-size: 14px; color: #8a4a00; }
+.wkList { max-height: 34vh; margin: 6px 0; }
+.wkList li { padding: 4px 10px 4px 8px; gap: 8px; margin-bottom: 4px; font-size: 17px; }
+.wkList li canvas { width: 34px; height: 34px; flex-shrink: 0; border-radius: 50%; background: radial-gradient(#d9f0fa, #a6d8ef); }
+.wkList li .lbName small, .wkNo { color: #6b5230; font-size: 13px; }
+.wkList li .lbScore { color: #8a4a00; }
+.wkMios { display: flex; align-items: center; gap: 5px; margin: 6px 4px; color: #3b2414; font-size: 14px; }
+.wkMios span { flex: 1; }
+.wkMios i { min-width: 30px; padding: 3px 5px; box-sizing: border-box; border-radius: 9px; background: #ffe08a; font-style: normal; text-align: center; }
+.wkMios i.no { background: #f3e6cf; color: #7a6340; }
+.wkCard { margin: 6px 0; padding: 8px 10px; border: 2px solid #b56a00; border-radius: 14px; background: #fff3cf; color: #3b2414; font-size: 16px; text-align: center; }
+.wkCard b { font-weight: normal; color: #8a4a00; }
+.wkCard small { display: block; font-size: 14px; color: #6b5230; }
+.wkCard .bigBtn { margin-top: 6px; }
+.wkOk { border-color: #1f8038; background: #e2f5e0; }
+.wkPide { display: flex; align-items: center; gap: 7px; text-align: left; font-size: 15px; border-color: #cdbb9c; background: #fff; }
+.wkPide span { flex: 1; min-width: 0; }
+.wkPide .cuGo { min-height: 38px; }
+.wkMini { font-size: 14px; text-align: center; }
+.wkNota { text-align: center; margin: 4px 0; }
+#leaderboardClose { position: sticky; bottom: 0; z-index: 2; box-shadow: 0 12px 0 8px #fff8ec; }
+@media (max-height: 700px) { .wkList { max-height: 28vh; } }
+.lbWeek b { font-weight: normal; color: #8a4a00; }
+a.rtWa { box-shadow: 0 4px 0 #0b5a22; }
