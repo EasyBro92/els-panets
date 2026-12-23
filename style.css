@@ -726,3 +726,7 @@ body.enJuego .progToast, body:has(.overlay:not(.hidden)) .progToast { top: auto;
 .prRar { color: #3b2414 !important; }
 .chTile small, .prTile small { color: #6b5230; }
 #adminBtn { left: 14px; top: calc(70px + env(safe-area-inset-top)); transform: none; }
+/* 23/12/2026 (v55): el botón de cerrar, siempre a la vista en pantallas cortas; y el aviso de logro, por encima de él */
+#boxClose, #passClose { position: sticky; bottom: 0; z-index: 2; box-shadow: 0 12px 0 8px #fff8ec; }
+#passClose { box-shadow: 0 12px 0 8px #f6efe0; }
+body:has(.overlay:not(.hidden)) .progToast { bottom: calc(92px + env(safe-area-inset-bottom)); }

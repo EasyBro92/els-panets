@@ -15,7 +15,7 @@
   // ---------- Estadísticas de siempre ----------
   const STATS_KEY = "elsPanetsDatos";
   const stats = Object.assign({ partidas: 0, comidas: 0, puntos: 0, poderes: 0, especiales: 0, filas: 0, doradas: 0, cajas: 0, fotos: 0,
-    mejorRacha: 0, segundos: 0, lugaresMax: 0, rachaDiaria: 0, personajes: {} }, ls.get(STATS_KEY, {}));
+    mejorRacha: 0, segundos: 0, lugaresMax: 0, rachaDiaria: 0, carreras: 0, podios: 0, victorias: 0, personajes: {} }, ls.get(STATS_KEY, {}));
   const saveStats = () => ls.set(STATS_KEY, stats);
 
   // ---------- Misiones ----------
@@ -29,21 +29,23 @@
   function hash(str) { let h = 2166136261; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
   // tipo: suma (se van sumando), max (lo mejor de una partida), una (pasa o no en una partida)
   const DAILY_POOL = [
-    { id: "comer", txt: "Come {n} empanadillas", metas: [30, 40, 50], tipo: "suma" },
+    { id: "comer", txt: "Come {n} bocados", metas: [30, 40, 50], tipo: "suma" },
     { id: "puntos", txt: "Haz {n} puntos en una partida", metas: [25, 40, 60], tipo: "max" },
     { id: "partidas", txt: "Juega {n} partidas", metas: [3, 4, 5], tipo: "suma" },
     { id: "poderes", txt: "Coge {n} poderes", metas: [3, 4, 5], tipo: "suma" },
     { id: "filas", txt: "Completa {n} filas de tres", metas: [2, 3, 3], tipo: "suma" },
     { id: "playaLimpia", txt: "Cruza una frontera sin coger ningún poder", metas: [1], tipo: "una" },
-    { id: "comerPartida", txt: "Come {n} empanadillas en una partida", metas: [10, 12, 15], tipo: "max" },
+    { id: "comerPartida", txt: "Come {n} bocados en una partida", metas: [10, 12, 15], tipo: "max" },
     { id: "especiales", txt: "Coge {n} objetos especiales", metas: [1, 2, 2], tipo: "suma" },
-    { id: "racha", txt: "Haz una racha de {n} empanadillas seguidas", metas: [5, 7, 9], tipo: "max" },
+    { id: "racha", txt: "Haz una racha de {n} bocados seguidos", metas: [5, 7, 9], tipo: "max" },
     { id: "dorada", txt: "Cómete una empanadilla dorada", metas: [1], tipo: "suma" },
     { id: "personajes", txt: "Juega con {n} personajes distintos", metas: [2, 2, 3], tipo: "suma" },
     { id: "caja", txt: "Abre una caja sorpresa", metas: [1], tipo: "suma" },
   ];
+  // los primeros días, misiones que cualquiera puede hacer (hasta la partida 20)
+  const EASY = [["partidas", 3], ["comer", 10], ["personajes", 2], ["puntos", 8], ["comerPartida", 4], ["caja", 1]];
   const WEEK_POOL = [
-    { id: "comer", txt: "Come {n} empanadillas esta semana", metas: [300], tipo: "suma" },
+    { id: "comer", txt: "Come {n} bocados esta semana", metas: [300], tipo: "suma" },
     { id: "puntosSuma", txt: "Suma {n} puntos esta semana", metas: [600], tipo: "suma" },
     { id: "partidas", txt: "Juega {n} partidas esta semana", metas: [25], tipo: "suma" },
     { id: "montana", txt: "Cruza dos fronteras en una partida, {n} veces", metas: [3], tipo: "suma" },
@@ -59,7 +61,8 @@
       const h = hash("dia" + dk), ids = [];
       for (let k = 0; ids.length < 3 && k < 40; k++) { const p = DAILY_POOL[(h + k * 7) % DAILY_POOL.length]; if (!ids.includes(p)) ids.push(p); }
       mis.dia = dk;
-      mis.lista = ids.map((p, i) => ({ id: p.id, meta: p.metas[(h >> (i * 3)) % p.metas.length], prog: 0, cobrada: false, premio: DAILY_REWARD[i], vistos: [] }));
+      if (stats.partidas < 20) mis.lista = [0, 1, 2].map((i) => { const [id, meta] = EASY[(h + i) % EASY.length]; return { id, meta, prog: 0, cobrada: false, premio: DAILY_REWARD[i], vistos: [] }; });
+      else mis.lista = ids.map((p, i) => ({ id: p.id, meta: p.metas[(h >> (i * 3)) % p.metas.length], prog: 0, cobrada: false, premio: DAILY_REWARD[i], vistos: [] }));
     }
     if (mis.semana !== wk) {
       const p = WEEK_POOL[hash("semana" + wk) % WEEK_POOL.length];
@@ -129,9 +132,9 @@
     ["p10", "Le vas cogiendo el gusto", "Juega 10 partidas", 30, 0, "10", () => stats.partidas >= 10],
     ["p50", "Enganchado", "Juega 50 partidas", 60, 1, "50", () => stats.partidas >= 50],
     ["p100", "Sin parar", "Juega 100 partidas", 100, 2, "100", () => stats.partidas >= 100],
-    ["c50", "Hambre", "Come 50 empanadillas en total", 20, 0, "50", () => stats.comidas >= 50],
-    ["c250", "Buen saque", "Come 250 empanadillas en total", 50, 1, "250", () => stats.comidas >= 250],
-    ["c1000", "Mil panets", "Come 1000 empanadillas en total", 100, 2, "1000", () => stats.comidas >= 1000],
+    ["c50", "Hambre", "Come 50 bocados en total", 20, 0, "50", () => stats.comidas >= 50],
+    ["c250", "Buen saque", "Come 250 bocados en total", 50, 1, "250", () => stats.comidas >= 250],
+    ["c1000", "Mil panets", "Come 1000 bocados en total", 100, 2, "1000", () => stats.comidas >= 1000],
     ["r10", "Despegue", "Haz un récord de 10", 20, 0, "10", () => EP.best() >= 10],
     ["r25", "Ya vuela", "Haz un récord de 25", 30, 0, "25", () => EP.best() >= 25],
     ["r50", "Piloto", "Haz un récord de 50", 50, 1, "50", () => EP.best() >= 50],
@@ -143,6 +146,9 @@
     ["l3", "De ruta", "Cruza 3 fronteras en una partida", 60, 1, "3", () => stats.lugaresMax >= 3],
     ["l4", "Trotamundos", "Cruza 4 fronteras en una partida", 80, 2, "4", () => stats.lugaresMax >= 4],
     ["l5", "Sin parar en la aduana", "Cruza 6 fronteras en una partida", 120, 2, "★", () => stats.lugaresMax >= 6],
+    ["k1", "En la parrilla", "Termina una carrera", 20, 0, "1", () => stats.carreras >= 1],
+    ["k3", "Al podio", "Queda entre los tres primeros en una carrera", 40, 1, "3", () => stats.podios >= 1],
+    ["kw", "Bandera a cuadros", "Gana una carrera de cinco o más", 80, 2, "★", () => stats.victorias >= 1],
     ["po10", "Con poderes", "Coge 10 poderes", 20, 0, "10", () => stats.poderes >= 10],
     ["po50", "Superpoderes", "Coge 50 poderes", 50, 1, "50", () => stats.poderes >= 50],
     ["po200", "Todopoderoso", "Coge 200 poderes", 100, 2, "200", () => stats.poderes >= 200],
@@ -207,6 +213,12 @@
   EP.on("lugar", (d) => feed("lugar", d));
   EP.on("caja", () => { stats.cajas++; saveStats(); feed("caja"); setTimeout(() => checkAch(false), 4600); });
   EP.on("diario", (n) => { stats.rachaDiaria = Math.max(stats.rachaDiaria, n); saveStats(); setTimeout(() => checkAch(false), 600); });
+  EP.on("carreraPuesto", (d) => {
+    stats.carreras++;
+    if (d.n >= 4 && d.pos < 3) stats.podios++;
+    if (d.n >= 5 && d.pos === 0) stats.victorias++;
+    saveStats(); setTimeout(() => checkAch(false), 1200);
+  });
   EP.on("mejora", () => { setTimeout(() => checkAch(false), 300); });
   EP.on("foto", (f) => {
     stats.fotos++; saveStats();

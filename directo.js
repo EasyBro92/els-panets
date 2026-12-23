@@ -108,8 +108,11 @@ async function join(code, tries) {
   }
   return "No se pudo entrar. Prueba otra vez.";
 }
+let desdeMenu = false;
 function enter(code, slot, tipo) {
   room = { code, slot, tipo, data: null, round: 0, view: "sala", wins: {}, sent: 0, table: null, seen: null, emo: {}, joined: Date.now() };
+  // si has cerrado el menú mientras buscaba, ya no se entra
+  if (desdeMenu && $("retosOverlay") && $("retosOverlay").classList.contains("hidden")) { desdeMenu = false; room.unsub = () => {}; leave(true); return; }
   presence();
   room.unsub = fb.m.onValue(at(base()), (s) => onRoom(s.val()));
   clearInterval(sender); clearInterval(tick);
@@ -275,6 +278,7 @@ function updateTable() {
   const w = room.table[0]; if (!w.bot) room.wins[w.id] = (room.wins[w.id] || 0) + 1;
   if (people.length > 1) room.pay = window.ElsPanetsCuenta ? window.ElsPanetsCuenta.duelo(pos === 0 ? "w" : "l") : 0;
   else room.pay = soloPay(all);
+  EP.raceDone(all, room.table.length);
 }
 // contra robots también hay premio, más pequeño y con un tope al día
 function soloPay(pos) {
@@ -332,9 +336,14 @@ function renderEnd(d) {
   titleEl.textContent = me === 0 ? "¡Has ganado!" : "Has quedado " + (me + 1) + ".º";
   // el podio: 2.º, 1.º y 3.º
   const top = [1, 0, 2].filter((i) => t[i]).map((i) => { const q = by(t[i].id); return `<div class="rcPod p${i + 1}"><canvas width="128" height="128" data-c="${esc(q.c || "")}" data-x="${esc(q.sel || "")}" data-me="${t[i].me ? 1 : ""}"></canvas><i>${i + 1}</i></div>`; }).join("");
+  // cuánto te faltó para el de delante, y tu mejor marca
+  const up = me > 0 ? t[me - 1] : null, mk = EP.raceMark();
+  const cerca = up ? "Te faltaron " + Math.max(1, Math.round((up.d - t[me].d) / EP.RACE_M)) + " m para el " + me + ".º. " : "";
+  const marca = !mk ? "" : mk.nuevo ? (mk.antes ? "¡Tu mejor carrera!" : "") : "Tu mejor carrera: " + meters(mk.antes) + ".";
   const rows = t.map((r, i) => `<li class="${r.me ? "me" : ""}"><span>${i + 1}</span><b>${esc(r.me ? "Tú" : r.name)}</b>${room.wins[r.id] ? `<em>🏆 ${room.wins[r.id]}</em>` : ""}<i>${r.sin && !room.counted ? "…" : meters(r.d)}</i></li>`).join("");
   let h = `<div class="rcPodium">${top}</div><ol class="rtTurnList lvScores">${rows}</ol>
     <p class="rtInfo lvHint">${room.counted ? (room.pay ? `Premio: <b>+${room.pay} panets</b>` : "") : "Esperando las marcas de todos…"}</p>`;
+  if (room.counted && (cerca || marca)) h += `<p class="rtInfo lvHint">${cerca}${marca}</p>`;
   const busy = d.inicio > serverNow();
   h += `<p id="lvClock" class="rcClock"></p><button type="button" id="lvMore" class="bigBtn"${busy ? " disabled" : ""}>¡Otra carrera!</button>`;
   if (room.tipo !== "abierta") h += '<button type="button" id="lvLobby" class="ghostBtn">Invitar a más gente</button>';
@@ -413,13 +422,18 @@ document.addEventListener("click", async (e) => {
   const msg = $("lvMsg");
   if (room) { show(); return; }
   if (!needName()) return;
-  c.disabled = true;
+  c.disabled = true; desdeMenu = true;
   try {
     if (c.id === "lvQuick") { msg.textContent = "Buscando la parrilla…"; await runOpen(0); msg.textContent = ""; }
     else if (c.id === "lvCreate") { msg.textContent = "Creando la carrera…"; await createFriends(); msg.textContent = ""; }
-    else { msg.textContent = "Buscando la carrera…"; msg.textContent = await join($("lvCodeIn").value); }
+    else {
+      msg.textContent = "Buscando la carrera…";
+      const code = $("lvCodeIn").value, no = await join(code);
+      // el código puede ser de un reto de un amigo: se prueba también ahí
+      msg.textContent = no && /^No existe/.test(no) && UI.acceptReto && (await UI.acceptReto(code)) ? "" : no;
+    }
   } catch (err) { msg.textContent = "No se pudo conectar. Revisa la conexión."; }
-  c.disabled = false;
+  c.disabled = false; desdeMenu = false;
 });
 
 // retar a un amigo de tu cuenta: se crea la sala y le llega un aviso a su móvil
@@ -430,10 +444,10 @@ async function inviteFriend(u, from) {
   toast("Aviso enviado a " + u + ". Si no le llega, que te añada de amigo: tu usuario es " + from + ".");
   show();
 }
-async function joinByCode(code) {
+async function joinByCode(code, quiet) {
   let err = "";
   try { err = await join(code); } catch (e) { err = "No se pudo conectar. Revisa la conexión."; }
-  if (err) toast(err);
+  if (err && !quiet) toast(err);
   return err;
 }
 window.ElsPanetsLive = {

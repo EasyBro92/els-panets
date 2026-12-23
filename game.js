@@ -650,6 +650,7 @@
     addHucha(n);
     const old = readJSON(DAILY_KEY);
     store.set(DAILY_KEY, JSON.stringify({ last: dayStr(new Date()), streak: st.streak, prot: st.saved ? Date.now() : old.prot || 0 }));
+    if (wear.navAviso) { delete wear.navAviso; store.set(WEAR_KEY, JSON.stringify(wear)); }
     emit("diario", st.streak);
     return { n, item, streak: st.streak, idx: st.idx };
   }
@@ -678,11 +679,10 @@
   const xmasSeason = () => { const d = new Date(); return String(d.getMonth() === 11 ? d.getFullYear() : d.getFullYear() - 1); };
   // el gorro de Papá Noel se regala (te lo quedas) y se pone solo una vez por temporada;
   // se puede cambiar cuando quieras. Pasado Reyes vuelve el gorro que llevabas.
-  let xmasGifted = false; // para decírselo en el primer regalo
   (function xmasHat() {
     if (xmas) {
       if (wear.nav === xmasSeason()) return;
-      owned.g_papanoel = 1; saveOwned(); xmasGifted = true;
+      owned.g_papanoel = 1; saveOwned(); wear.navAviso = 1; // para decírselo en el primer regalo
       wear.navPrev = wear.gorro || null; wear.nav = xmasSeason(); wear.gorro = "g_papanoel";
     } else if (wear.nav) {
       if (wear.gorro === "g_papanoel") wear.gorro = wear.navPrev || null;
@@ -699,11 +699,12 @@
   if (!pass.s || typeof pass.s !== "object") pass.s = {};
   let stampBanner = false; // el cartel del país dice «¡Sello nuevo!»
   const passCount = () => (MUNDO ? MUNDO.ROUTE.filter((r) => pass.s[r.id]).length : 0);
+  let runStamps = []; // sellos de esta partida, para el final
   function arrive(i) {
     if (!MUNDO || !MUNDO.ROUTE[i]) return;
     const id = MUNDO.ROUTE[i].id;
     if (pass.s[id]) return;
-    pass.s[id] = todayKey();
+    pass.s[id] = todayKey(); runStamps.push(MUNDO.ROUTE[i].name);
     pass.nuevos = (pass.nuevos || 0) + 1;
     addHucha(STAMP_PANETS);
     stampBanner = true; placeBanner = 3.2;
@@ -992,7 +993,17 @@
     if (passCount() >= n) return freeStart % n;
     let i = 0;
     while (i + 1 < n && pass.s[MUNDO.ROUTE[i + 1].id]) i++;
+    // el camino se guarda: con KM_NEXT puntos juntados en un país entre varias partidas, se pasa al siguiente
+    if (i + 1 < n && kmOf(i) >= KM_NEXT) i++;
     return i;
+  }
+  const KM_NEXT = 100, kmOf = (i) => (pass.km && pass.km[MUNDO.ROUTE[i].id]) || 0;
+  function saveKm() {
+    if (!worldOn() || runMode !== null || START_SCORE > 0 || passCount() >= nPlaces() || score <= legScore) return;
+    const id = MUNDO.ROUTE[placeTo].id;
+    if (!pass.km || typeof pass.km !== "object") pass.km = {};
+    pass.km[id] = Math.min(KM_NEXT, (pass.km[id] || 0) + score - legScore);
+    store.set(PASS_KEY, JSON.stringify(pass));
   }
   const placeDef = (i) => (worldOn() ? MUNDO.ROUTE[i] : PLACES[i]);
   const groundOf = (i) => (worldOn() ? MUNDO.ROUTE[i].g : PLACES[i]);
@@ -1020,20 +1031,23 @@
   const raceGap = (n) => 184 - 16 * clamp(n / 60, 0, 1);
   // el recorrido de un robot: siempre el mismo con la misma semilla, así todos ven lo mismo
   function botTrack(seed, slot) {
-    const R = seededRng((seed ^ Math.imul(slot, 0x9e3779b1)) >>> 0), lv = [0.3, 0.5, 0.7, 0.92][Math.floor(R() * 4)], D = [0], dt = 0.1;
-    let d = 0, tb = 0, k = 0, stun = 0, sp = raceBase(0), food = 2 + R(), crash = 7 + R() * 14;
+    const R = seededRng((seed ^ Math.imul(slot, 0x9e3779b1)) >>> 0), lv = [0, 0.35, 0.65, 0.92][(slot + (seed >>> 3)) % 4], D = [0], dt = 0.1;
+    let d = 0, tb = 0, k = 0, stun = 0, sp = raceBase(0), food = 2 + R(), crash = lv ? 7 + R() * 14 : 3 + R() * 4;
     for (let i = 1; i <= (RACE_SECS + 3) * 10; i++) {
       if (stun > 0) { stun -= dt; sp = 0; }
       else {
         tb = Math.max(0, tb - dt); k += ((tb > 0 ? 1 : 0) - k) * 0.22;
         sp += (raceBase(d / SPACING) * (1 + RACE_TURBO * k) - sp) * 0.3;
         if ((food -= dt) <= 0) { food = 1 + R() * 0.7; if (R() < lv) tb = Math.min(TURBO_MAX, tb + TURBO_FOOD); }
-        if ((crash -= dt) <= 0) { crash = (10 + R() * 16) * (0.4 + lv * 1.5); stun = RACE_STUN; tb = 0; k = 0; }
+        if ((crash -= dt) <= 0) { crash = lv ? (10 + R() * 16) * (0.4 + lv * 1.5) : 3 + R() * 4; stun = RACE_STUN; tb = 0; k = 0; }
       }
       d += sp * dt; D.push(d);
     }
     return D;
   }
+  // tu mejor carrera corre contigo, medio transparente: no cuenta en los puestos (23/12/2026)
+  const RACE_BEST_KEY = "elsPanetsCarreraMejor";
+  function raceBest() { const b = readJSON(RACE_BEST_KEY); return b.s === RACE_SECS && b.d > 0 && Array.isArray(b.D) && b.D.length > 20 ? b : null; }
   // racers: [{ id, name, c, sel, bot }] (sin ti)
   function startRace(seed, racers, at) {
     if (state !== STATE.START && state !== STATE.OVER && state !== STATE.READY) return false;
@@ -1041,6 +1055,9 @@
     runMode = "carrera"; nextSeed = seed >>> 0;
     race = { seed: seed >>> 0, at, d: 0, k: 0, turbo: 0, stun: 0, col: 0, crashes: 0, leg: 0, start: Math.floor(seed % 997), pos: 1, shownPos: 0, posT: 0, over: false, sim: null, list: [], ahead: null, told: 0 };
     race.rivals = racers.map((r) => Object.assign({ buf: [], D: r.bot ? botTrack(seed, r.bot) : null, d: 0, x: 0, y: null, seen: false, gone: false, fin: null }, r, { look: raceLook(r), spr: [] }));
+    const mejor = raceBest();
+    race.rec = [0]; race.prevBest = mejor ? mejor.d : 0; race.newBest = false;
+    if (mejor) race.rivals.unshift({ id: "mejor", own: true, D: mejor.D, d: 0, x: 0, y: null, seen: true, gone: false, fin: null, name: "Tu mejor", look: raceMe().look, spr: [] });
     resetRun();
     placeFrom = placeTo = racePlace(0); placeT = 1; if (worldOn()) MUNDO.reset(placeTo);
     lastGapY = raceOff() + RACE_H / 2 - gap / 2; speed = raceBase(0);
@@ -1126,7 +1143,7 @@
   // cuentas de la carrera en cada paso: puesto, países y final
   function stepRace(dt) {
     if (!race) return;
-    const T = raceTime();
+    const T = Math.min(raceTime(), RACE_SECS); // pasada la meta no corre nadie, tampoco los robots
     for (const r of race.rivals) {
       raceWhere(r, T);
       if (!r.D && r.td != null) r.d += (r.td - r.d) * Math.min(1, dt * 7);
@@ -1137,6 +1154,7 @@
       race.leg = leg; placeFrom = placeT < 1 ? placeFrom : placeTo; placeTo = racePlace(leg); placeT = 0; placeBanner = 3.2; stampBanner = false;
       MUNDO.cross(placeTo, scroll); snd.place();
     }
+    while (race.rec.length <= T * 10) race.rec.push(Math.round(race.d));
     raceRank(race.d);
     race.posT = race.pos === race.lastPos ? race.posT + dt : 0; race.lastPos = race.pos;
     if (race.posT > 0.5 && race.shownPos !== race.pos) {
@@ -1152,7 +1170,7 @@
     if (T >= RACE_SECS) endRace();
   }
   function raceRank(myD) {
-    const l = race.rivals.filter((r) => !r.gone || r.fin != null).map((r) => ({ r, id: r.id, name: r.name, d: r.fin != null && race.over ? r.fin : r.d }));
+    const l = race.rivals.filter((r) => !r.own && (!r.gone || r.fin != null)).map((r) => ({ r, id: r.id, name: r.name, d: r.fin != null && race.over ? r.fin : r.d }));
     l.push({ r: null, id: "yo", name: "Tú", d: myD });
     l.sort((a, b) => b.d - a.d || (a.r ? 1 : -1));
     race.list = l; race.pos = l.findIndex((x) => !x.r) + 1;
@@ -1160,9 +1178,12 @@
   }
   function endRace() {
     race.over = true;
+    race.newBest = race.d > race.prevBest;
+    if (race.newBest) store.set(RACE_BEST_KEY, JSON.stringify({ s: RACE_SECS, d: Math.round(race.d), D: race.rec }));
     runEarned = Math.max(0, eaten - START_EATEN);
     if (runEarned) addHucha(runEarned);
-    emit("fin", { score: 0, comidas: runEarned, poderes: 0, lugares: race.leg, racha: runMaxCombo, segundos: Math.round(runT), char: selectedChar().id, record: false, prev: best });
+    // los países de la carrera cambian solos: no cuentan como fronteras cruzadas
+    emit("fin", { score: 0, comidas: runEarned, poderes: 0, lugares: 0, racha: runMaxCombo, segundos: Math.round(runT), char: selectedChar().id, record: false, prev: best });
     chime("celesta", [[0, 5], [0.12, 6], [0.24, 8], [0.42, 10], [0.54, 12]], 0.14);
     emit("carreraFin", { d: race.d, seed: race.seed });
     setState(STATE.OVER);
@@ -1185,7 +1206,7 @@
       r.dy = r.dy == null ? y : r.dy + (y - r.dy) * 0.3;
       // quien va pegado a ti se ve casi transparente, para que no estorbe
       const near = clamp((Math.hypot(x - player.x, r.dy - player.y) - 24) / 70, 0, 1);
-      ctx.globalAlpha = 0.16 + 0.5 * near;
+      ctx.globalAlpha = r.own ? 0.1 + 0.25 * near : 0.16 + 0.5 * near;
       ctx.drawImage(raceSprite(r, (ph + i * 2) % 6), x - SPR / 2, r.dy - SPR / 2, SPR, SPR);
       if (near > 0.25 && !names.some((q) => Math.abs(q[0] - x) < 74 && Math.abs(q[1] - r.dy) < 17)) { names.push([x, r.dy]); ctx.globalAlpha = 0.9 * near; text(r.name, x, r.dy - 46, 13, "#fff", "#3b2414", 4); }
     }
@@ -1246,7 +1267,10 @@
     }
     drawFood(counterFood(), LW / 2 - 92, LH * 0.62, 0, 1, true);
     text("Come para ir más rápido", LW / 2 + 26, LH * 0.62, 17, "#fff", "#3b2414", 5);
-    text("Si chocas, sigues tras un momento", LW / 2, LH * 0.62 + 36, 17, "#fff", "#3b2414", 5);
+    // quien nunca ha jugado (un amigo invitado) tiene que ver aquí cómo se vuela
+    const nuevo = store.get(TUTORIAL_KEY, null) === null;
+    text(nuevo ? "Toca la pantalla para volar" : "Si chocas, sigues tras un momento", LW / 2, LH * 0.62 + 36, nuevo ? 21 : 17, nuevo ? "#ffd23f" : "#fff", "#3b2414", 5);
+    if (nuevo) drawTapHint(LW / 2, LH * 0.62 + 66);
   }
   function beginRace() {
     setState(STATE.PLAY);
@@ -1401,7 +1425,7 @@
     const newWorld = win && L.boss && !prev;
     if (newWorld) reward += 50 + (L.w === WORLDS.length - 1 ? 200 : 0);
     if (reward) addHucha(reward);
-    levelResult = { L, win, stars, prev, reward, foodOk, specOk, newWorld, goals: goalTexts(L) };
+    levelResult = { L, win, stars, prev, reward, foodOk, specOk, newWorld, goals: goalTexts(L), hasta: Math.min(L.len, L.passed || 0) };
     emit("fin", { score, comidas: runEarned, poderes: runPowers, lugares: 0, racha: runMaxCombo, segundos: Math.round(runT), char: selectedChar().id, record: false, prev: best });
     emit("nivel", { w: L.w, n: L.n, win, stars, newWorld });
   }
@@ -1463,7 +1487,7 @@
     player.y = LH * 0.42; player.vy = 0; player.rot = 0;
     skyHour = START_SKY;
     dishSeen = Object.create(null);
-    runT = 0; ghostRec = [];
+    runT = 0; ghostRec = []; runStamps = [];
     continued = false;
   }
 
@@ -1704,6 +1728,7 @@
   function settleRun() {
     freeStart++;
     prevBest = best;
+    runFly = 0;
     if (runMode === "turnos") {
       runEarned = Math.max(0, eaten - START_EATEN);
       if (runEarned) addHucha(runEarned);
@@ -1712,6 +1737,9 @@
     }
     runEarned = Math.max(0, eaten - START_EATEN);
     if (runEarned) addHucha(abil() === "propio" ? Math.round(runEarned * 1.1) : runEarned);
+    runFly = Math.floor(runCols / 2); // volar también da: un panet cada dos columnas
+    if (runFly) addHucha(runFly);
+    saveKm();
     emit("fin", { score, comidas: runEarned + pagado, poderes: runPowers, lugares: runPlaces, racha: runMaxCombo,
       segundos: Math.round(runT), char: selectedChar().id, record: score > best, prev: best });
     if (score > best) {
@@ -1782,11 +1810,13 @@
     setState(STATE.DYING);
   }
 
+  const PLAYED_KEY = "elsPanetsSinNombre";
   let nameAsked = false; // una vez por sesión, aunque se cancele
   function finishDying() {
-    const askName = !level && runMode === null && best > 0 && !store.get(NAME_KEY, null) && !nameAsked;
-    if (newBest || askName) {
-      const name = store.get(NAME_KEY, null);
+    const name = store.get(NAME_KEY, null), jugadas = (Number(store.get(PLAYED_KEY, 0)) || 0) + 1;
+    if (!name && !level) store.set(PLAYED_KEY, jugadas);
+    const askName = !level && runMode === null && best > 0 && !name && !nameAsked && jugadas >= 3;
+    if ((newBest && name) || askName) {
       if (!name) { nameAsked = true; setState(STATE.NAME); showNameOverlay(); return; }
       publishRecord(name);
     }
@@ -1801,7 +1831,7 @@
   }
 
   // ---------- «¡Casi!» y a quién adelantas del ranking (12/11/2026) ----------
-  let rankCache = null, prevBest = 0, runEarned = 0, overMsgs = [], simDead = false;
+  let rankCache = null, prevBest = 0, runEarned = 0, runFly = 0, overMsgs = [], simDead = false;
   // los 50 mejores; el módulo de Firebase los guarda 10 minutos, así que casi nunca lee
   function loadRanking() {
     const lb = window.TacoLeaderboard;
@@ -1820,8 +1850,29 @@
   }
   // «Te faltó 1» / «Te faltaron 3»
   const faltan = (n, pasado) => (pasado ? (n === 1 ? "Te faltó " : "Te faltaron ") : n === 1 ? "Te falta " : "Te faltan ") + n;
+  // lo que has desbloqueado con el récord de esta partida: amigos y animales
+  function unlockedNow() {
+    if (!newBest) return null;
+    const fr = CHARACTERS.filter((c) => !c.custom && !c.premium && c.name && c.unlock > prevBest && c.unlock <= best && !friendFree(c.id));
+    const an = SPECIES_KEYS.filter((k) => SPECIES[k].pts > prevBest && SPECIES[k].pts <= best);
+    const n = fr.length + an.length;
+    if (!n) return null;
+    const last = fr[fr.length - 1];
+    return { txt: (last ? "¡" + niceName(last.name) + " se une a los Panets!" : "¡Desbloqueas " + SPECIES[an[an.length - 1]].art + "!") + (n > 1 ? " Y " + (n - 1) + " más" : ""), color: "#7dff9a", face: last || null };
+  }
+  // el viaje: cuánto queda para salir del siguiente país
+  function tripMessage() {
+    if (!worldOn() || runMode !== null || score < 1 || passCount() >= nPlaces()) return null;
+    const i = startPlace(), next = MUNDO.ROUTE[i + 1];
+    if (i !== placeTo && !pass.s[MUNDO.ROUTE[i].id]) return { txt: "¡Próxima salida: " + MUNDO.ROUTE[i].name + "!", color: "#7dff9a" };
+    if (!next) return null;
+    const km = kmOf(i);
+    return { txt: faltan(KM_NEXT - km) + " para viajar a " + next.name, color: "#fff", bar: clamp(km / KM_NEXT, 0.02, 1) };
+  }
   function buildOverMessages() {
-    const out = [];
+    const out = [], nuevo = unlockedNow(), viaje = tripMessage();
+    if (nuevo) out.push(nuevo);
+    if (runStamps.length) out.push({ txt: (runStamps.length > 1 ? "Sellos nuevos: " : "Sello nuevo: ") + runStamps.slice(-2).join(" y ") + (runStamps.length > 2 ? " y " + (runStamps.length - 2) + " más" : ""), color: "#ffd23f" });
     if (!newBest && best > 0 && score > 0 && best - score <= Math.max(3, Math.round(best * 0.2))) {
       out.push({ txt: score === best ? "¡Igualas tu récord! Uno más y lo superas" : "¡Casi! " + faltan(best - score + 1, true) + " para tu récord", color: "#ffd23f", bar: clamp(score / (best + 1), 0, 1) });
     } else {
@@ -1842,7 +1893,8 @@
         else if (newBest) out.push({ txt: "¡Eres el número 1 del ranking!", color: "#7dff9a" });
       }
     }
-    return out;
+    if (viaje) out.splice(Math.min(out.length, nuevo ? 2 : 1), 0, viaje);
+    return out.slice(0, 3); // tres como mucho, lo más importante primero
   }
 
   // migas con contorno, del color de cada plato (mismo orden que comidas.js), y un aro suave que se abre
@@ -1968,6 +2020,7 @@
     goOver();
   }
   nameSubmit.addEventListener("click", submitName);
+  document.getElementById("nameLater").addEventListener("click", () => closeOverlays());
   nameInput.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter") submitName(); });
 
   const lbOverlay = document.getElementById("leaderboardOverlay");
@@ -2181,7 +2234,7 @@
         if (!p) { if (charUnlocked(viewIndex)) { snd.click(); level = null; levelResult = null; runMode = null; rival = null; goReady(); } return; }
         if (inRect(p, u.hist)) { snd.click(); if (window.ElsPanetsUI && window.ElsPanetsUI.openStory) window.ElsPanetsUI.openStory(); return; }
         // los tres botones grandes del inicio y el personaje (abre la pantalla de personajes)
-        if (inRect(p, u.mPers) || inRect(p, u.charBox)) { snd.click(); if (window.ElsPanetsUI && window.ElsPanetsUI.openChars) window.ElsPanetsUI.openChars(); return; }
+        if (inRect(p, u.mPers) || inRect(p, u.charBox)) { snd.click(); seeFriends(); if (window.ElsPanetsUI && window.ElsPanetsUI.openChars) window.ElsPanetsUI.openChars(); return; }
         if (inRect(p, u.mShop)) { snd.click(); if (hucha >= BOX_COST) seeShop(true); if (window.ElsPanetsUI) window.ElsPanetsUI.openBox(); return; }
         if (inRect(p, u.mMis)) { snd.click(); if (window.ElsPanetsProgreso) window.ElsPanetsProgreso.open(); return; }
         if (inRect(p, u.mRetos)) { snd.click(); if (window.ElsPanetsUI && window.ElsPanetsUI.openRetos) window.ElsPanetsUI.openRetos(); return; }
@@ -2299,6 +2352,8 @@
   setInterval(syncGuard, 300);
 
   canvas.addEventListener("pointerdown", (e) => { e.preventDefault(); press(eventPoint(e)); });
+  // el «clic» que llega al levantar el dedo caía en el botón de la ventana que se acababa de abrir
+  canvas.addEventListener("touchstart", (e) => e.preventDefault(), { passive: false });
   window.addEventListener("keydown", (e) => {
     if (state === STATE.NAME || (window.ElsPanetsUI && window.ElsPanetsUI.isOpen())) return;
     if (state === STATE.START && (e.code === "ArrowLeft" || e.code === "ArrowRight")) {
@@ -6091,7 +6146,7 @@
     // la historia, debajo de jugar (17/11/2026)
     button(u.hist, "HISTORIA  ★ " + totalStars() + "/" + WORLDS.length * LEVELS_PER_WORLD * 3, false, 18);
     // tres botones grandes: personajes, tienda y misiones (17/11/2026)
-    menuButton(u.mPers, "PERSONAJES", () => drawCharIcon(selectedChar()), 0);
+    menuButton(u.mPers, "PERSONAJES", () => drawCharIcon(selectedChar()), newFriends());
     menuButton(u.mShop, "TIENDA", () => drawGift(0, 0, 1.25), shopNews() ? "!" : 0, hucha);
     const pend = window.ElsPanetsProgreso ? window.ElsPanetsProgreso.pending() : 0;
     menuButton(u.mMis, "MISIONES", () => { ctx.scale(1.15, 1.15); iconMissions(); }, pend ? String(pend) : 0);
@@ -6114,6 +6169,12 @@
   const SHOP_SEEN = "elsPanetsTiendaVista";
   let shopSeen = store.get(SHOP_SEEN, "") === "1";
   function seeShop(v) { if (shopSeen !== v) { shopSeen = v; store.set(SHOP_SEEN, v ? "1" : "0"); } }
+  // amigos desbloqueados que aún no has visto (se borra al abrir PERSONAJES)
+  const FR_SEEN_KEY = "elsPanetsAmigosVistos";
+  let frSeen = store.get(FR_SEEN_KEY, null) === null ? best : Number(store.get(FR_SEEN_KEY, 0)) || 0;
+  if (store.get(FR_SEEN_KEY, null) === null) store.set(FR_SEEN_KEY, best);
+  const newFriends = () => (best <= frSeen ? 0 : CHARACTERS.filter((c) => !c.custom && !c.premium && c.name && c.unlock > frSeen && c.unlock <= best).length);
+  function seeFriends() { if (frSeen !== best) { frSeen = best; store.set(FR_SEEN_KEY, best); } }
   function shopNews() { if (hucha < BOX_COST) { seeShop(false); return false; } return !shopSeen && !boxComplete(); }
   function menuButton(b, label, icon, badge, coins) {
     ctx.fillStyle = "rgba(0,0,0,0.22)"; roundRect(b.x, b.y + 5, b.w, b.h, 18); ctx.fill();
@@ -6182,7 +6243,7 @@
   const TUT = [
     ["TOCA PARA VOLAR", "Cada toque es un aleteo.", "Si no tocas, caes."],
     ["COME EMPANADILLAS", "Cada una vale 3 puntos", "y va a tu hucha."],
-    ["ESQUIVA LOS TRONCOS", "Pasa por el hueco.", "Si chocas, se acaba la partida."],
+    ["ESQUIVA LAS COLUMNAS", "Pasa por el hueco.", "Si chocas, se acaba la partida."],
   ];
   const TUT_COL = { x: 0, gapY: 0, gap: 150, bob: 0, seed: 3 };
   const TUT_BTN = { x: 0, y: 0, w: 200, h: 46 };
@@ -6238,6 +6299,15 @@
     button(TUT_BTN, tutStep < 2 ? "SIGUIENTE" : "¡A JUGAR!", true, 22);
   }
 
+  function drawTapHint(x, y) {
+    const t = (worldT % 1.2) / 1.2;
+    ctx.strokeStyle = `rgba(255,255,255,${0.8 * (1 - t)})`;
+    ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(x, y, 10 + t * 22, 0, Math.PI * 2); ctx.stroke();
+    ctx.fillStyle = "#fff"; ctx.strokeStyle = "#3b2414"; ctx.lineWidth = 2.5;
+    roundRect(x - 6, y - 4, 12, 30, 6); ctx.fill(); ctx.stroke();
+    roundRect(x - 13, y + 14, 26, 24, 10); ctx.fill(); ctx.stroke();
+  }
   function drawReady() {
     if (tutStep >= 0) { drawTutorial(); return; }
     lowered(drawScoreHud);
@@ -6246,13 +6316,7 @@
     // en una pantalla corta la frase caería encima del personaje: va debajo de la comida
     text("Toca la pantalla para volar", LW / 2, ry + 58 > LH * 0.42 - 45 ? LH * 0.62 + 88 : ry + 43, 20, "#fff", "#3b2414", 5);
     // aviso de toque: dedo con ondas suaves
-    const x = LW / 2 + 70, y = LH * 0.46, t = (worldT % 1.2) / 1.2;
-    ctx.strokeStyle = `rgba(255,255,255,${0.8 * (1 - t)})`;
-    ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.arc(x, y, 10 + t * 22, 0, Math.PI * 2); ctx.stroke();
-    ctx.fillStyle = "#fff"; ctx.strokeStyle = "#3b2414"; ctx.lineWidth = 2.5;
-    roundRect(x - 6, y - 4, 12, 30, 6); ctx.fill(); ctx.stroke();
-    roundRect(x - 13, y + 14, 26, 24, 10); ctx.fill(); ctx.stroke();
+    drawTapHint(LW / 2 + 70, LH * 0.46);
     drawFood(counterFood(), LW / 2 + 70, LH * 0.62, worldT * 3, 1, true);
     text("= +3", LW / 2 + 70, LH * 0.62 + 36, 18, "#fff", "#3b2414", 5);
     const sp = selectedChar().special;
@@ -6365,7 +6429,7 @@
     const u = ui(), t = stateT, R = levelResult, L = R.L;
     const slide = (1 - easeOut(t / 0.45)) * (LH * 0.6);
     ctx.save(); ctx.translate(0, slide);
-    text(R.win ? (L.boss ? "¡BANDEJA RECUPERADA!" : "¡NIVEL SUPERADO!") : "¡CASI LO TIENES!", LW / 2, u.overCard.y - 42, R.win && L.boss ? 28 : 34, "#ffd23f", "#5a2a06", 9);
+    text(R.win ? (L.boss ? "¡BANDEJA RECUPERADA!" : "¡NIVEL SUPERADO!") : R.hasta >= L.len / 2 ? "¡CASI LO TIENES!" : "¡OTRA VEZ!", LW / 2, u.overCard.y - 42, R.win && L.boss ? 28 : 34, "#ffd23f", "#5a2a06", 9);
     const c = u.overCard;
     card(c.x, c.y, c.w, c.h);
     text(WORLDS[L.w].name.toUpperCase() + " · NIVEL " + (L.n + 1), LW / 2, c.y + 26, 16, "#8a5a2b");
@@ -6375,12 +6439,13 @@
       drawStar(0, 0, 24, on && a > 0 ? "#ffd23f" : "#d9cdb4");
       ctx.restore();
     }
-    const ok = [R.win, R.win && R.foodOk, R.win && R.specOk];
+    const ok = [R.win, R.foodOk, R.specOk];
     R.goals.forEach((g, i) => {
       const y = c.y + 124 + i * 28;
-      text(ok[i] ? "✓" : "✗", c.x + 26, y, 18, ok[i] ? "#1f7d36" : "#c0392b");
+      text(ok[i] ? "✓" : "✗", c.x + 26, y, 18, ok[i] ? (R.win ? "#1f7d36" : "#78633e") : "#c0392b"); // sin llegar a la meta, conseguido pero apagado
       text(g, c.x + 44, y, 15, "#3b2414", null, 0, "left");
     });
+    if (!R.win) { const m = "Llegaste a " + R.hasta + " de " + L.len + (R.foodOk || R.specOk ? ". ¡Acaba y te cuenta!" : ""); text(m, LW / 2, c.y + c.h - 16, fitSize(m, 16, c.w - 30), "#8a4a00"); }
     if (R.reward) text("+" + R.reward + " panets en tu hucha", LW / 2, c.y + c.h - 16, 16, "#b45309");
     const nx = R.win ? nextLevelOf(L) : null;
     const ready = worldT >= pressLockUntil;
@@ -6431,7 +6496,7 @@
     ctx.fillStyle = "#f3e6cf";
     roundRect(c.x + 20, c.y + 186, c.w - 40, 38, 14); ctx.fill();
     drawFood(counterFood(), c.x + 52, c.y + 202, 0, 0.75);
-    const food = (counterFood() === "jamon" || counterFood() === "pescado" ? "Comida: " : "Empanadillas: ") + eaten + "   ·   hucha " + hucha;
+    const food = "Comida: " + eaten + (runFly ? "  ·  vuelo: +" + runFly : "") + "  ·  hucha " + hucha;
     text(food, c.x + 74, c.y + 206, fitSize(food, 18, 216), "#3b2414", null, 0, "left");
 
     const ready = worldT >= pressLockUntil;
@@ -6444,13 +6509,14 @@
     let my = u.again.y + (runMode !== "turnos" ? 146 : 90);
     ctx.globalAlpha = clamp((t - 1) / 0.4, 0, 1);
     for (const m of overMsgs) {
-      const fs = fitSize(m.txt, 16, LW - 46);
+      const fs = fitSize(m.txt, 16, LW - (m.face ? 90 : 46));
       ctx.font = fs + "px " + FONT;
-      const w = Math.min(LW - 16, ctx.measureText(m.txt).width + 30), hh = m.bar != null ? 42 : 28;
+      const w = Math.min(LW - 16, ctx.measureText(m.txt).width + (m.face ? 74 : 30)), hh = m.bar != null ? 42 : m.face ? 44 : 28;
       if (my + hh - 14 > LH - 8) break; // lo que no cabe en una pantalla corta, no se pinta a medias
       ctx.fillStyle = "rgba(40,24,12,0.6)";
       roundRect(LW / 2 - w / 2, my - 14, w, hh, 14); ctx.fill();
-      text(m.txt, LW / 2, my + 1, fs, m.color || "#fff");
+      if (m.face) { ctx.save(); ctx.translate(LW / 2 - w / 2 + 24, my + 8); ctx.scale(0.68, 0.68); drawCharIcon(m.face); ctx.restore(); }
+      text(m.txt, LW / 2 + (m.face ? 20 : 0), my + (m.face ? 9 : 1), fs, m.color || "#fff");
       // 21/11/2026: cuánto falta, en una barra (tu récord hacia la meta)
       if (m.bar != null) {
         const bw = Math.min(w - 40, 240), bx = LW / 2 - bw / 2;
@@ -6537,7 +6603,7 @@
     roundRect(b.x + 10, b.y + b.h + 10, Math.max(8, (b.w - 20) * left), 8, 4); ctx.fill();
     button(u.segNo, "NO, GRACIAS", false, 18);
     ctx.globalAlpha = 1;
-    text("Tienes " + (eaten - START_EATEN) + (counterFood() === "jamon" || counterFood() === "pescado" ? " bocados" : " empanadillas") + " de esta partida", LW / 2, u.segNo.y + u.segNo.h + 30, 16, "#fff", "#2a1c14", 4);
+    text("Tienes " + (eaten - START_EATEN) + (eaten - START_EATEN === 1 ? " bocado" : " bocados") + " de esta partida", LW / 2, u.segNo.y + u.segNo.h + 30, 16, "#fff", "#2a1c14", 4);
   }
   // cuenta «3, 2, 1» al volver de la pausa: cada número entra y se va con un fundido
   function drawCount() {
@@ -7226,7 +7292,7 @@
     hucha: () => hucha, owned: () => owned, wear: () => wear, setWear, rollBox, randomPrize,
     boxOdds, boxComplete, boxSureIn,
     dailyState, claimDaily, drawPrizeTo, foodImg,
-    xmas: () => xmas, xmasBigDay, giftImg, xmasGift: () => xmasGifted, // Navidad (04/12/2026)
+    xmas: () => xmas, xmasBigDay, giftImg, xmasGift: () => !!wear.navAviso, // Navidad (04/12/2026)
     // pasaporte (05/12/2026)
     passInfo: () => ({ s: pass.s, count: passCount(), total: MUNDO ? MUNDO.ROUTE.length : 0, lleno: !!pass.lleno, nuevos: pass.nuevos || 0 }),
     passSeen: () => { if (pass.nuevos) { pass.nuevos = 0; store.set(PASS_KEY, JSON.stringify(pass)); } },
@@ -7256,6 +7322,8 @@
     raceState: () => (raceOn() ? { playing: state === STATE.PLAY, over: race.over, t: raceTime(), d: race.d, y: player.y - raceOff(), crashes: race.crashes, pos: race.pos } : null),
     // la clasificación final: yo y los demás, con lo último que se sabe de cada uno
     raceTable: () => { if (!race) return []; raceRank(race.d); return race.list.map((q) => ({ id: q.id, name: q.name, d: q.d, bot: !!(q.r && q.r.bot), me: !q.r, sin: !!(q.r && !q.r.bot && q.r.fin == null) })); },
+    raceMark: () => (race ? { d: race.d, nuevo: race.newBest, antes: race.prevBest } : null),
+    raceDone: (pos, n) => emit("carreraPuesto", { pos, n }),
     raceLeave: () => { if (runMode === "carrera") goHome(); },
     // tu aspecto, para que los demás te vean igual: personaje y ropa, o los números del que te has creado
     raceMe: () => { const c = selectedChar(), q = c.custom && customChar && customChar.look && customChar.look._sel; return { c: c.custom ? "propio" : c.id + ":" + (outfitIndex(c) || 0), sel: q ? ["tipo", "sexo", "piel", "peinado", "pelo", "ojos", "barba", "ropa", "color", "pantalon", "pelaje", "extra", "bandera"].map((k) => q[k] | 0).join(".") : "" }; },
@@ -7302,7 +7370,7 @@
     charName: (id) => { const c = CHARACTERS.find((x) => x.id === id); return !c ? id : c.custom ? (c.name ? niceName(c.name) : "Tu personaje") : c.name ? niceName(c.name) : "El gris"; },
     sfx: (n) => { try { if (snd[n]) snd[n](); } catch (e) {} },
     // Ajustes (16/11/2026)
-    VERSION: 54,
+    VERSION: 55,
     settings: () => ({ volMusica: musicOn ? Math.round(musicVol * 100) : 0, volEfectos: sfxOn ? Math.round(sfxVol * 100) : 0, ahorro: saveOn, calma: calmOn, musica: musicOn, efectos: sfxOn, vibracion: vibraOn, destellos: softFlash, calidadBaja: lowQ, descanso: restOn, nombre: store.get(NAME_KEY, "") || "", mejor: best }),
     setMusic: (on) => { setMusic(on); if (on) startMusic(); },
     setSfx,

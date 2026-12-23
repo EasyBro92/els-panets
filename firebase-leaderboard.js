@@ -318,6 +318,7 @@ async function dailyTop(day) {
   if (!isDay(day)) return [];
   if (dailyMem && dailyMem.day === day && Date.now() - dailyMem.at < 120000) return dailyMem.rows;
   const snap = await withTimeout(getDocs(query(collection(db, DAILY, day, "fichas"), orderBy("score", "desc"), limit(20))));
+  if (snap.empty && snap.metadata.fromCache) throw new Error("sin-red"); // sin conexión no es «nadie ha jugado»
   const rows = snap.docs.map((d) => { const x = d.data(); return { id: d.id, name: String(x.name || ""), score: Number(x.score) || 0, flag: x.flag ? String(x.flag) : "" }; });
   dailyMem = { day, at: Date.now(), rows };
   return rows;

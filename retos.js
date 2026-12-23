@@ -63,6 +63,8 @@
     if (msg) msg.textContent = "Buscando el reto…";
     let r = null;
     try { r = lb() && lb().getChallenge ? await lb().getChallenge(code) : null; } catch (e) {}
+    // puede ser el código de una carrera escrito en la casilla de los retos
+    if (!r && msg && msg.offsetParent && window.ElsPanetsLive && !(await window.ElsPanetsLive.join(code, true))) { msg.textContent = ""; return true; }
     if (!r) { if (msg) msg.textContent = "No existe ese código (o no hay conexión)."; return false; }
     showAccept(r);
     return true;
@@ -167,5 +169,6 @@
   if (code) setTimeout(() => acceptCode(code), 2200);
 
   UI.openRetos = open;
+  UI.acceptReto = acceptCode;
   UI.shareChallenge = shareChallenge;
 })();
