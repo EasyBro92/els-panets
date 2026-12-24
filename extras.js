@@ -6,7 +6,7 @@
   const $ = (id) => document.getElementById(id);
   const EP = window.ElsPanets;
   const lb = () => window.TacoLeaderboard;
-  const overlays = ["creatorOverlay", "adminLoginOverlay", "adminOverlay", "boxOverlay", "dailyOverlay", "settingsOverlay", "progOverlay", "charsOverlay", "storyOverlay", "taleBox", "retosOverlay", "rtAccept", "rtShare", "rtTurn", "liveOverlay", "cuentaOverlay", "passOverlay"].map($);
+  const overlays = ["creatorOverlay", "adminLoginOverlay", "adminOverlay", "boxOverlay", "dailyOverlay", "settingsOverlay", "progOverlay", "charsOverlay", "storyOverlay", "retosOverlay", "rtAccept", "rtShare", "rtTurn", "liveOverlay", "cuentaOverlay", "passOverlay"].map($);
   const show = (el) => el.classList.remove("hidden");
   const hide = (el) => el.classList.add("hidden");
   const esc = (s) => String(s == null ? "" : s).replace(/[<>&"']/g, "");
@@ -25,43 +25,80 @@
   // 12/11/2026: primero el tipo (persona o un animal); los animales y algunos gorros
   // y colores se desbloquean con el récord
   const human = () => !sel.tipo, animal = () => sel.tipo > 0;
+  // 24/12/2026: en tres pestañas (cuerpo, ropa y objeto), con las cosas de los personajes que había antes
+  const nombre = (k) => (i) => C[k][i][1], persona = human;
+  const color = (k) => (i) => (i ? swatch(C[k][i][0]) : "") + C[k][i][1];
   const ROWS = [
-    ["tipo", "Tipo", () => C.tipo.length, (i) => C.tipo[i][1]],
-    ["sexo", "Es", () => C.sexo.length, (i) => C.sexo[i][1], human],
-    ["piel", "Piel", () => C.piel.length, (i) => swatch(C.piel[i][0]), human],
-    ["peinado", "Peinado", () => (sel.sexo === 1 ? C.peinadoChica : C.peinadoChico).length, (i) => (sel.sexo === 1 ? C.peinadoChica : C.peinadoChico)[i][1], human],
-    ["pelo", "Pelo", () => C.pelo.length, (i) => swatch(C.pelo[i][0]), human],
-    ["ojos", "Ojos", () => C.ojos.length, (i) => swatch(C.ojos[i][0]) + C.ojos[i][1], human],
-    ["barba", "Barba", () => C.barba.length, (i) => C.barba[i][1], () => human() && sel.sexo !== 1],
-    ["ropa", "Ropa", () => C.ropa.length, (i) => C.ropa[i][1], human],
-    ["color", "Color", () => C.color.length, (i) => swatch(C.color[i]), human],
-    ["pantalon", "Pantalón", () => C.pantalon.length, (i) => swatch(C.pantalon[i]), human],
-    ["pelaje", "Color", () => C.pelajes(sel.tipo).length, (i) => swatch(C.pelajes(sel.tipo)[i][4] || C.pelajes(sel.tipo)[i][0]) + C.pelajes(sel.tipo)[i][2], animal],
-    ["extra", "Extra", () => C.extra.length, (i) => C.extra[i][1]],
-    ["bandera", "Bandera", () => C.bandera.length, (i) => EP.flagImg(C.bandera[i][0]) + esc(C.bandera[i][1])],
+    ["tipo", "Quién es", () => C.tipo.length, nombre("tipo"), null, "cuerpo"],
+    ["sexo", "Chico o chica", () => C.sexo.length, nombre("sexo"), persona, "cuerpo"],
+    ["piel", "Piel", () => C.piel.length, (i) => swatch(C.piel[i][0]), persona, "cuerpo"],
+    ["ojos", "Ojos", () => C.ojos.length, (i) => swatch(C.ojos[i][0]), persona, "cuerpo"],
+    ["peinado", "Peinado", () => (sel.sexo === 1 ? C.peinadoChica : C.peinadoChico).length, (i) => (sel.sexo === 1 ? C.peinadoChica : C.peinadoChico)[i][1], persona, "cuerpo"],
+    ["pelo", "Color del pelo", () => C.pelo.length, (i) => swatch(C.pelo[i][0]), persona, "cuerpo"],
+    ["barba", "Barba", () => C.barba.length, nombre("barba"), () => human() && sel.sexo !== 1, "cuerpo"],
+    ["boca", "Sonrisa", () => C.boca.length, nombre("boca"), persona, "cuerpo"],
+    ["cara", "Detalles", () => C.cara.length, nombre("cara"), persona, "cuerpo"],
+    ["pelaje", "Color", () => C.pelajes(sel.tipo).length, (i) => swatch(C.pelajes(sel.tipo)[i][4] || C.pelajes(sel.tipo)[i][0]) + C.pelajes(sel.tipo)[i][2], animal, "cuerpo"],
+    ["bandera", "Bandera", () => C.bandera.length, (i) => EP.flagImg(C.bandera[i][0]) + esc(C.bandera[i][1]), null, "cuerpo"],
+    ["ropa", "Ropa", () => C.ropa.length, nombre("ropa"), persona, "ropa"],
+    ["color", "Color de la ropa", () => C.color.length, (i) => swatch(C.color[i]), persona, "ropa"],
+    ["pantalon", "Pantalón", () => C.pantalon.length, (i) => swatch(C.pantalon[i]), persona, "ropa"],
+    ["zapatos", "Zapatos", () => C.zapatos.length, (i) => swatch(C.zapatos[i][0]), persona, "ropa"],
+    ["extra", "En la cabeza", () => C.extra.length, nombre("extra"), null, "ropa"],
+    ["gafas", "Gafas", () => C.gafas.length, nombre("gafas"), null, "ropa"],
+    ["cuello", "Collar", () => C.cuello.length, color("cuello"), null, "ropa"],
+    ["muneca", "Muñeca", () => C.muneca.length, color("muneca"), persona, "ropa"],
+    ["acomp", "Va contigo", () => C.acomp.length, nombre("acomp"), persona, "objeto"],
   ];
-  let lockedNow = null;
+  let lockedNow = null, cTab = "cuerpo";
+  const tabsEl = $("creatorTabs");
+  const faltaObj = (k) => (k.cap ? "llega a " + k.pts + " puntos o acaba el capítulo " + k.cap + " de la historia" : "llega a " + k.pts + " puntos");
+  // la rejilla de objetos, con su dibujo
+  const objetos = () => '<p class="cNote">Cada 15 bocados sale tu objeto y vale 5 puntos.</p><div class="cObjs">' + C.objeto.map(([id, n], i) => {
+    const k = C.objLock(i);
+    return `<button type="button" data-obj="${i}" class="${sel.objeto === i ? "on" : ""}${k ? " locked" : ""}">${i ? `<canvas width="96" height="96" data-food="${id}"></canvas>` : '<span class="cNada">✕</span>'}<b>${esc(n)}</b>${k ? `<small>🔒 ${k.pts}</small>` : ""}</button>`;
+  }).join("") + "</div>";
   function renderRows() {
     lockedNow = null;
-    rowsEl.innerHTML = ROWS.filter((r) => !r[4] || r[4]()).map((r) => {
-      const n = r[2](); sel[r[0]] = ((sel[r[0]] % n) + n) % n;
+    for (const b of tabsEl.querySelectorAll("button")) b.classList.toggle("on", b.dataset.t === cTab);
+    const filas = ROWS.filter((r) => !r[4] || r[4]()).map((r) => {
+      const n = r[2](); sel[r[0]] = (((sel[r[0]] | 0) % n) + n) % n;
       const need = C.lockOf(r[0], sel[r[0]]), locked = need > C.best();
-      if (locked && (!lockedNow || need > lockedNow.need)) lockedNow = { need, what: r[0] === "tipo" ? C.tipo[sel.tipo][1] : r[0] === "pelo" ? "ese color de pelo" : C.extra[sel.extra][1] };
+      if (locked && (!lockedNow || need > lockedNow.need)) lockedNow = { need, txt: "llega a " + need + " puntos", what: r[0] === "tipo" ? C.tipo[sel.tipo][1] : r[0] === "pelo" ? "ese color de pelo" : C.extra[sel.extra][1] };
+      if (r[5] !== cTab) return "";
       const tag = need ? `<span class="lockTag${locked ? "" : " open"}">${locked ? "🔒 " + need : "✓"}</span>` : "";
       const flag = r[0] === "bandera";
-      return `<div class="cRow${locked ? " locked" : ""}${flag ? " wide" : ""}"><span class="cLabel">${r[1]}</span><button type="button" data-k="${r[0]}" data-d="-1">‹</button><span class="cVal"${flag ? ' data-find="1"' : ""}>${r[3](sel[r[0]])}${tag}</span><button type="button" data-k="${r[0]}" data-d="1">›</button>${flag ? '<button type="button" class="cFind" data-find="1">🔍 Buscar</button>' : ""}</div>`;
+      return `<div class="cRow${locked ? " locked" : ""}${flag || r[0] === "tipo" || r[0] === "acomp" ? " wide" : ""}"><span class="cLabel">${r[1]}</span><button type="button" data-k="${r[0]}" data-d="-1" aria-label="Anterior">‹</button><span class="cVal"${flag ? ' data-find="1"' : ""}>${r[3](sel[r[0]])}${tag}</span><button type="button" data-k="${r[0]}" data-d="1" aria-label="Siguiente">›</button>${flag ? '<button type="button" class="cFind" data-find="1">Buscar</button>' : ""}</div>`;
     }).join("");
-    if (lockedNow) { msgEl.textContent = "Para usar «" + lockedNow.what + "» necesitas un récord de " + lockedNow.need + " (tienes " + C.best() + ")."; sendBtn.disabled = true; }
-    else if (/récord de/.test(msgEl.textContent)) { msgEl.textContent = ""; sendBtn.disabled = false; }
+    sel.objeto = Math.max(0, Math.min(C.objeto.length - 1, sel.objeto | 0));
+    const ko = C.objLock(sel.objeto);
+    if (ko && !lockedNow) lockedNow = { need: ko.pts, txt: faltaObj(ko), what: C.objeto[sel.objeto][1] };
+    rowsEl.innerHTML = (cTab === "objeto" ? objetos() : "") + filas;
+    rowsEl.querySelectorAll("canvas[data-food]").forEach((cv) => EP.drawFoodTo(cv, cv.dataset.food));
+    if (lockedNow) { msgEl.textContent = "Para usar «" + lockedNow.what + "», " + lockedNow.txt + ". Tu récord: " + C.best() + "."; sendBtn.disabled = true; }
+    else { if (/^Para usar/.test(msgEl.textContent)) msgEl.textContent = ""; sendBtn.disabled = false; }
   }
   rowsEl.addEventListener("click", (e) => {
     if (e.target.closest("[data-find]")) { openFlagPick(); return; }
+    const o = e.target.closest("button[data-obj]");
+    if (o) { sel.objeto = Number(o.dataset.obj); EP.sfx("click"); renderRows(); return; }
     const b = e.target.closest("button[data-k]");
     if (!b) return;
     sel[b.dataset.k] += Number(b.dataset.d);
     if (b.dataset.k === "sexo") sel.peinado = 0;
     if (b.dataset.k === "tipo") sel.pelaje = 0;
     renderRows();
+  });
+  tabsEl.addEventListener("click", (e) => { const b = e.target.closest("button[data-t]"); if (b) { cTab = b.dataset.t; rowsEl.scrollTop = 0; EP.sfx("click"); renderRows(); } });
+  // uno al azar, solo con lo que ya se tiene (la bandera se queda)
+  $("creatorDado").addEventListener("click", () => {
+    const una = (n, ok) => { const l = []; for (let i = 0; i < n; i++) if (ok(i)) l.push(i); return l[Math.floor(Math.random() * l.length)] || 0; };
+    sel.tipo = Math.random() < 0.7 ? 0 : una(C.tipo.length, (i) => C.lockOf("tipo", i) <= C.best());
+    for (const r of ROWS) if (r[0] !== "tipo" && r[0] !== "bandera") sel[r[0]] = una(r[2](), (i) => C.lockOf(r[0], i) <= C.best());
+    if (Math.random() < 0.8) sel.acomp = 0;
+    if (Math.random() < 0.5) sel.gafas = 0;
+    sel.objeto = una(C.objeto.length, (i) => !C.objLock(i));
+    EP.sfx("click"); renderRows();
   });
   // buscador de banderas: todas las del mundo, se busca sin importar tildes
   const pickEl = $("flagPick"), findEl = $("flagSearch"), flagList = $("flagList");
@@ -100,13 +137,15 @@
 
   const drawPreview = () => { if (sel) EP.drawLookTo(preview, EP.buildLook(sel), 2.1); };
   function openCreator(current) {
-    sel = Object.assign({ tipo: 0, sexo: 0, piel: 1, peinado: 0, pelo: 0, ojos: 1, barba: 0, ropa: 0, color: 0, pantalon: 0, pelaje: 0, extra: 0, bandera: 0 },
+    sel = Object.assign({ tipo: 0, sexo: 0, piel: 1, peinado: 0, pelo: 0, ojos: 1, barba: 0, ropa: 0, color: 0, pantalon: 0, pelaje: 0, extra: 0, bandera: 0, objeto: 0, boca: 0, cara: 0, zapatos: 0, gafas: 0, cuello: 0, muneca: 0, acomp: 0 },
       current && current.look && current.look._sel ? current.look._sel : {});
     nameEl.value = current && current.name ? current.name : "";
     msgEl.textContent = "";
     sendBtn.disabled = false;
+    cTab = "cuerpo";
     renderRows();
     show($("creatorOverlay"));
+    rowsEl.scrollTop = 0;
     clearInterval(anim);
     anim = setInterval(drawPreview, 50);
     drawPreview();
@@ -354,7 +393,7 @@
     const ids = []; for (let i = 0; i < 8; i++) ids.push(EP.randomPrize().id);
     reel.innerHTML = ids.map((id) => tileHTML(id)).join("");
     paintPrizes(reel);
-    boxMsg.textContent = "Cada caja cuesta " + EP.BOX_COST + " panets y nunca trae un premio repetido. Las empanadillas que comes van a la hucha.";
+    boxMsg.textContent = "Cada caja cuesta " + EP.BOX_COST + " panets y nunca trae un premio repetido. Cada bocado que das volando es un panet.";
     $("boxPanet").src = EP.foodImg();
     refreshBox();
     setShop(which === "mejoras" || which === "premium" ? which : "caja");
@@ -457,7 +496,7 @@
       <h4>Lo que se guarda en tu móvil</h4>
       <p>Tu récord, tu hucha, tus premios, tu personaje y tus ajustes.</p>
       <h4>Lo que se guarda en internet</h4>
-      <p><b>Para el ranking:</b> el nombre que escribes, tu récord, las empanadillas de esa partida y la bandera de tu personaje. Lo puede ver todo el mundo.</p>
+      <p><b>Para el ranking:</b> el nombre que escribes, tu récord, los bocados de esa partida y la bandera de tu personaje. Lo puede ver todo el mundo.</p>
       <p><b>Para el reto del día:</b> ese nombre, tu mejor marca del día, su bandera y el recorrido que hiciste (para que otros vuelen junto a tu fantasma).</p>
       <p><b>Si retas a un amigo:</b> tu nombre, tu puntuación y el recorrido de esa partida, para quien tenga el código.</p>
       <p><b>Si corres en línea:</b> mientras estás en la carrera, tu nombre, tu personaje, su bandera, por dónde vas y tu altura, para quien corra contigo. Se borra al salir (y si no, al día siguiente).</p>
@@ -471,7 +510,7 @@
       <p>Con «Borrar mis datos», en Ajustes, se borra todo lo de este móvil y lo de internet.</p>`],
     creditos: ["Créditos", `
       <h4>Letra</h4>
-      <p>Lilita One, de Juan Montoreano. Licencia SIL Open Font License 1.1 (OFL).</p>
+      <p>Lilita One, de Juan Montoreano, y Nunito, de The Nunito Project Authors. Licencia SIL Open Font License 1.1 (OFL).</p>
       <h4>Banderas</h4>
       <p>Twemoji, © Twitter, Inc. y otros colaboradores. Licencia CC-BY 4.0: creativecommons.org/licenses/by/4.0</p>
       <h4>Música y sonidos</h4>
@@ -544,6 +583,7 @@
     else if (b.id === "setAcc") { hide($("settingsOverlay")); if (window.ElsPanetsCuenta) window.ElsPanetsCuenta.open(); return; }
     else if (b.dataset.page) { EP.sfx("click"); showSetPage(b.dataset.page); return; }
     else if (b.id === "setTutorial") { hide($("settingsOverlay")); EP.replayTutorial(); return; }
+    else if (b.id === "setCuento") { hide($("settingsOverlay")); EP.verCuento("intro"); return; }
     else return;
     EP.sfx("click");
     paintSettings();

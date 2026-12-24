@@ -1,4 +1,4 @@
-const CACHE = "els-panets-v57";
+const CACHE = "els-panets-v58";
 const FILES = [
   "./",
   "./index.html",
@@ -19,6 +19,8 @@ const FILES = [
   "./premium.js",
   "./cuenta.js",
   "./musica.js",
+  "./tutorial.js",
+  "./cuento.js",
   "./game.js",
   "./extras.js",
   "./firebase-leaderboard.js",
@@ -27,6 +29,7 @@ const FILES = [
   "./icons/icon-192.png",
   "./icons/icon-512.png",
   "./fonts/LilitaOne-latin.woff2",
+  "./fonts/Nunito-latin.woff2",
   "./fonts/LilitaOne-latin-ext.woff2",
   "./fonts/TwemojiCountryFlags.woff2",
 ];

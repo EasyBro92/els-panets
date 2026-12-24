@@ -9,6 +9,8 @@ premium.js
 cuenta.js
 musica.js
 reloj.js
+tutorial.js
+cuento.js
 game.js
 extras.js
 progreso.js

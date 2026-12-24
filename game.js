@@ -42,6 +42,8 @@
   const mainCtx = canvas.getContext("2d");
   let ctx = mainCtx; // se cambia un momento para pintar la zona nueva aparte
   const FONT = "'Lilita One', 'Arial Black', 'Segoe UI', sans-serif";
+  // 24/12/2026: la letra gorda es para títulos y números grandes; las frases pequeñas van con Nunito, que se lee mucho mejor
+  const LETRA = "'Nunito', 'Segoe UI', system-ui, sans-serif";
 
   // Las ayudas de prueba (?puntos, ?comidas, ?hora, ?hoja, ?prueba) solo valen en el ordenador.
   const LOCAL = location.hostname === "localhost" || location.hostname === "127.0.0.1";
@@ -229,6 +231,8 @@
     record() { chime("celesta", [[0, 5], [0.12, 6], [0.24, 8], [0.42, 10], [0.54, 12], [0.7, 15, 1.2]], 0.14); chime("marimba", [[0.24, 1], [0.7, 1], [0.7, 5]], 0.12); },
     medal() { chime("celesta", [[0, 12], [0.07, 13], [0.14, 15]], 0.09); },
     tick(n) { chime("marimba", [[0, n > 0 ? 5 : 8]], 0.2); },
+    // la gaviota: dos graznidos suaves
+    grazna() { for (const d of [0, 0.19]) { tone(1180, 0.15, "triangle", 0.12, -470, d); noise(0.1, 0.1, "bandpass", 1900, 900, d); } },
     // cámara: clic del obturador y el chasquido del espejo
     shutter() {
       noise(0.03, 0.7, "highpass", 3500);
@@ -299,6 +303,7 @@
     if (shopEl && !shopEl.classList.contains("hidden")) return "tienda";
     if (state === STATE.OVER || state === STATE.NAME) return raceOn() || (levelResult && levelResult.win) ? (xmas ? "navidad" : "inicio") : "fin";
     if (state === STATE.START) return xmas ? "navidad" : "inicio";
+    if (escena) return cuento.musica() || STORY_SCENE[placeTo] || "ve";
     if (level && level.boss) return "gaviota";
     return worldOn() ? MUNDO.ROUTE[placeTo].id : STORY_SCENE[placeTo] || "ve";
   }
@@ -309,7 +314,7 @@
     MUSICA.sordina(quiet ? 0.5 : 1);
     MUSICA.carrera(raceOn() && state !== STATE.OVER);
     // cuanto más lejos, más instrumentos: sube un poco dentro de cada país y con los puntos
-    MUSICA.fuerza(raceOn() ? 0.45 + 0.5 * clamp(raceTime() / RACE_SECS, 0, 1) : state === STATE.PLAY || state === STATE.DYING ? 0.3 + 0.35 * legK() + 0.35 * Math.min(1, score / 250) : state === STATE.READY ? 0.2 : 0.75);
+    MUSICA.fuerza(raceOn() ? 0.45 + 0.5 * clamp(raceTime() / RACE_SECS, 0, 1) : state === STATE.PLAY || state === STATE.DYING ? 0.3 + 0.35 * legK() + 0.35 * Math.min(1, score / 250) : state === STATE.READY || state === STATE.TUTO ? 0.2 : 0.75);
     // los sonidos del país siguiente se van preparando con tiempo
     if (raceOn() && worldOn()) MUSICA.preparar(MUNDO.ROUTE[racePlace(race.leg + 1)].id);
     else if (state === STATE.PLAY && worldOn() && legK() > 0.5) MUSICA.preparar(MUNDO.ROUTE[(placeTo + 1) % MUNDO.ROUTE.length].id);
@@ -364,7 +369,7 @@
   }
 
   const fontMemo = {};
-  const fontOf = (size) => fontMemo[size] || (fontMemo[size] = size + "px " + FONT);
+  const fontOf = (size) => fontMemo[size] || (fontMemo[size] = size < 19 ? "800 " + size + "px " + LETRA : size + "px " + FONT);
   function text(t, x, y, size, fill, stroke, sw, align) {
     ctx.font = fontOf(size);
     ctx.textAlign = align || "center";
@@ -395,120 +400,21 @@
       face: { rx: 11.5, ry: 14.5, chin: 0.55 }, eye: "#7c7c7c", nose: 5.2, smile: "neutral",
       brow: { color: "#5e5e5e", w: 1.8, y: 4.2, arch: 0.3 },
       top: "plain", topColor: "#8e8e8e", legs: "#707070", shoes: "#5c5c5c", shoeSole: "#4a4a4a" },
-    { id: "blanco", name: "MJ", unlock: 5, kind: "human", fem: true,
-      skin: "#f2c8a8", skinD: "#d9a482", hair: "#3a2a22", hairD: "#22170f", hairStyle: "longStraight", part: -2,
-      face: { rx: 11, ry: 14, chin: 0.42 }, eye: "#5e3d24", lips: "#c9776d", smile: "soft", nose: 5,
-      brow: { color: "#2b1d16", w: 1.5, y: 4.4, arch: 1.6 },
-      top: "longsleeve", topColor: "#f8f8f6", legs: "#8e9198", socks: "#f2f2f2", shoes: "#f5f5f5", shoeSole: "#d9d9d9" },
-    { id: "deportista", name: "IVANNA", unlock: 15, kind: "human", fem: true,
-      skin: "#ebb994", skinD: "#d09a70", hair: "#6a4329", hairD: "#3f2617", hairStyle: "longWavy", part: -4,
-      face: { rx: 11.5, ry: 13.5, chin: 0.5 }, eye: "#4a2c18", lips: "#c4655c", smile: "teeth", nose: 4.8,
-      brow: { color: "#2e1c12", w: 2.1, y: 4.6, arch: 1.1 },
-      top: "tank", topColor: "#fbfbfb", legs: "#1d1e23", shoes: "#3b3f47", shoeSole: "#22252b", watch: "#e8e8e8" },
-    { id: "nuria", name: "NÚRIA", unlock: 20, kind: "human", fem: true,
-      skin: "#f4cdb0", skinD: "#dfa98a", hair: "#e8c67c", hairD: "#c99d55", roots: "#8a6a45", hairStyle: "longStraight", part: 0,
-      face: { rx: 11.8, ry: 13.8, chin: 0.48 }, eye: "#6f8fa0", lips: "#c9776d", smile: "teeth", nose: 5, freckles: true,
-      brow: { color: "#9c7a52", w: 1.5, y: 4.6, arch: 1.4 },
-      top: "tee", topColor: "#3f6b55", legs: "#3a4a66", shoes: "#f2f2f2", shoeSole: "#d0d0d0" },
-    { id: "maria", name: "MARÍA", unlock: 25, kind: "human", fem: true,
-      skin: "#f1c6a4", skinD: "#d9a281", hair: "#c4a06a", hairD: "#6e5236", roots: "#6e5236", hairStyle: "longWavy", part: -1,
-      face: { rx: 11.8, ry: 13.8, chin: 0.5 }, eye: "#6b6a3e", lips: "#c47a6e", smile: "soft", nose: 5, freckles: true,
-      brow: { color: "#6e5236", w: 1.6, y: 4.6, arch: 1.5 },
-      top: "tank", topColor: "#1e1b1f", noLogo: true, necklace: "#d9b45a", band: "#2a1c14",
-      legs: "#e9e3d6", shoes: "#c9a27a", shoeSole: "#8a6a4a" },
-    { id: "polo", name: "JORDI", unlock: 30, kind: "human",
-      skin: "#e8b48e", skinD: "#cc936a", hair: "#3b2a20", hairD: "#21160f", hairStyle: "swept", part: -4,
-      face: { rx: 11.3, ry: 15, chin: 0.55 }, eye: "#563822", nose: 5.6, smile: "closed",
-      brow: { color: "#2f2119", w: 2, y: 4.2, arch: 0.7 },
-      beard: { color: "#3d2e25", alpha: 0.88, top: 5 },
-      top: "polo", topColor: "#1d1d21", legs: "#3a3f4c", shoes: "#202126", shoeSole: "#e5e5e5", watch: "#222" },
-    { id: "chaqueta", name: "ISIDRO", unlock: 40, kind: "human",
-      skin: "#a8704c", skinD: "#8a5636", hair: "#161311", hairD: "#000000", hairStyle: "buzz", part: 0,
-      face: { rx: 11.6, ry: 15.5, chin: 0.58 }, eye: "#2a1a10", nose: 5.8, smile: "neutral",
-      brow: { color: "#120e0c", w: 2.6, y: 3.8, arch: 0.6 },
-      beard: { color: "#151210", alpha: 0.95, top: 3.5 },
-      top: "jacket", topColor: "#202126", legs: "#18191c", shoes: "#5d3d27", shoeSole: "#3a2617" },
-    { id: "perro", name: "RIM", unlock: 60, kind: "dog" },
-    // 02/11/2026: Maykel (moreno, rizos arriba y lados cortos) y Pamela, que va detrás de su bebé
-    { id: "maykel", name: "MAYKEL", unlock: 70, kind: "human",
-      skin: "#a86f48", skinD: "#8a5534", hair: "#1c140f", hairD: "#0a0705", hairStyle: "goldCurls", part: 0,
-      face: { rx: 10.8, ry: 14.6, chin: 0.5 }, eye: "#2a1a10", lips: "#9a5a48", nose: 5.2, smile: "teeth",
-      brow: { color: "#120c08", w: 2.5, y: 4.0, arch: 0.6 },
-      top: "thriller", topColor: "#c8102e", legs: "#b50f29", socks: "#ffffff", shoes: "#141414", shoeSole: "#000000" },
-    { id: "pamela", name: "PAMELA", unlock: 80, kind: "human", fem: true, baby: true,
-      skin: "#eec09c", skinD: "#d39d77", hair: "#4a2e1e", hairD: "#2b1810", hairStyle: "longWavy", part: -2,
-      face: { rx: 11.4, ry: 13.8, chin: 0.46 }, eye: "#3f9a5a", lips: "#cf6f72", smile: "teeth", nose: 4.8,
-      brow: { color: "#3a2416", w: 1.6, y: 4.5, arch: 1.5 },
-      top: "tee", topColor: "#f29bb8", legs: "#3d4f73", shoes: "#ffffff", shoeSole: "#d8d8d8" },
+    // 24/12/2026: ya no hay personajes con nombre: todos empiezan con el gris y se crean el suyo (con los
+    // objetos, peinados y ropa que tenían aquellos). De los de antes queda lo justo para poder repetir
+    // sus vuelos guardados (si no, sus récords desaparecerían del ranking); no se pueden elegir.
+    { id: "blanco", special: "camara" }, { id: "deportista", special: "tequila" }, { id: "nuria", special: "patomaquet" },
+    { id: "maria", special: "crema" }, { id: "polo", special: "vino" }, { id: "chaqueta", special: "mangu" },
+    { id: "perro", kind: "dog" }, { id: "maykel", special: "novia", specialEvery: 5 }, { id: "pamela", special: "biberon" },
   ];
+  for (const c of CHARACTERS) if (c.id !== "gris") { c.viejo = true; c.name = ""; c.unlock = 0; c.kind = c.kind || "human"; c.outfits = []; }
 
-  // ---------- Historia, objeto especial y ropa de cada uno (01/11/2026) ----------
-  // special: cada 15 empanadillas sale ese objeto, que vale +5.
-  // outfits: 4 conjuntos; se desbloquean con la mejor puntuación (OUTFIT_PTS).
+  // special: el objeto que sale cada 15 bocados y vale +5 (lo elige cada uno en «Crea tu personaje»)
   const HAT = (type, color) => ({ type, color });
-  const EXTRA = {
-    // el gris no tiene historia; Núria, María, Isidro y Pamela la tienen desde el 03/11/2026
-    // 03/11/2026: el gris ya no tiene ropa; en su sitio va el botón de crear tu personaje
-    gris: { outfits: [{ name: "Gris", look: {} }] },
-    blanco: { story: "Fotógrafa: no se le escapa ni una foto.", power: "Cada 15 empanadillas: cámara, +5 y ¡foto!", special: "camara", outfits: [
-      { name: "De blanco", look: {} },
-      { name: "Fotógrafa", look: { top: "tee", topColor: "#2b2b30", hat: HAT("beret", "#b3262e") } },
-      { name: "Vaquera", look: { top: "jacket", topColor: "#4a74a8", legs: "#2f3b52" } },
-      { name: "De fiesta", look: { top: "tank", topColor: "#d6336c", noLogo: true, glasses: true, necklace: "#e8c45a" } },
-    ] },
-    deportista: { story: "Deportista de día, fiestera de noche.", power: "Cada 15 empanadillas: tequila, +5", special: "tequila", outfits: [
-      { name: "Deportista", look: {} },
-      { name: "Running", look: { topColor: "#ff6fa5", legs: "#2b2d42", hat: HAT("cap", "#ff6fa5") } },
-      { name: "Mexicana", look: { top: "tee", topColor: "#2e8b57", hat: HAT("sombrero", "#e9c46a") } },
-      { name: "De noche", look: { topColor: "#151518", noLogo: true, glasses: true, necklace: "#d9b45a", legs: "#3a1c2e" } },
-    ] },
-    nuria: { story: "Catalana de pura cepa: pa amb tomàquet para todo.", power: "Cada 15 empanadillas: pa amb tomàquet, +5", special: "patomaquet", outfits: [
-      { name: "Camiseta verde", look: {} },
-      { name: "Coleta y verano", look: { hairStyle: "ponytail", scrunchie: "#ff6fa5", top: "tank", topColor: "#ffd166", noLogo: true, glasses: true } },
-      { name: "Moño e invierno", look: { hairStyle: "bun", top: "longsleeve", topColor: "#b23a48", legs: "#2b2d42" } },
-      { name: "Pelirroja", look: { hair: "#c8642e", hairD: "#8a3d18", roots: null, top: "jacket", topColor: "#2f5d8a" } },
-    ] },
-    maria: { story: "Golosa: no perdona un postre.", power: "Cada 15 empanadillas: crema catalana, +5", special: "crema", outfits: [
-      { name: "De negro", look: {} },
-      { name: "Playa", look: { topColor: "#ffffff", glasses: true, hat: HAT("sunhat", "#e8d3a2") } },
-      { name: "Coleta vaquera", look: { hairStyle: "ponytail", scrunchie: "#2a1c14", top: "jacket", topColor: "#5b7fae" } },
-      { name: "Morena y moño", look: { hairStyle: "bun", hair: "#3a2a22", hairD: "#22170f", roots: null, top: "tee", topColor: "#f28cb1", necklace: null } },
-    ] },
-    polo: { story: "Le pierden el buen vino y las sobremesas.", power: "Cada 15 empanadillas: vino, +5", special: "vino", outfits: [
-      { name: "Polo negro", look: {} },
-      { name: "Polo blanco", look: { topColor: "#f4f4f2" } },
-      { name: "Bodeguero", look: { topColor: "#7b1e3a", hat: HAT("beret", "#2a2a2e") } },
-      { name: "Con gafas", look: { top: "jacket", topColor: "#3d4a5c", glasses: true } },
-    ] },
-    chaqueta: { story: "Dominicano: el mangú no falta en su mesa.", power: "Cada 15 empanadillas: mangú, +5", special: "mangu", outfits: [
-      { name: "Chaqueta negra", look: {} },
-      { name: "Con gorra", look: { top: "tee", topColor: "#f4f4f2", hat: HAT("cap", "#c0392b") } },
-      { name: "Rizos y polo", look: { hairStyle: "curly", top: "polo", topColor: "#b8322f" } },
-      { name: "Afeitado y gafas", look: { hairStyle: "swept", beard: null, topColor: "#2c4a3a", glasses: true } },
-    ] },
-    maykel: { story: "Ligón: cada dos por tres, novia nueva.", power: "Cada 5 empanadillas: novia nueva, +5", special: "novia", specialEvery: 5, outfits: [
-      { name: "Thriller", look: {} },
-      { name: "Rojo y azul", look: { top: "polo", topColor: "#a3123a", legs: "#14161c", socks: null, shoes: "#f4f4f4", shoeSole: "#d63a32" } },
-      { name: "Chándal", look: { top: "jacket", topColor: "#ececec", legs: "#ececec", socks: null, shoes: "#f4f4f4", shoeSole: "#d63a32" } },
-      { name: "Gorra y gafas", look: { top: "tee", topColor: "#111114", legs: "#14161c", socks: null, shoes: "#f4f4f4", shoeSole: "#d63a32", glasses: true, hat: HAT("cap", "#f2f2f2") } },
-    ] },
-    pamela: { story: "Mamá a la carrera: su hijo no para quieto.", power: "Cada 15 empanadillas: biberón, +5", special: "biberon", outfits: [
-      { name: "Rosa", look: {} },
-      { name: "Coleta", look: { hairStyle: "ponytail", scrunchie: "#3f9a5a", top: "tank", topColor: "#ffffff", noLogo: true } },
-      { name: "Vaquera", look: { top: "jacket", topColor: "#5b7fae" } },
-      { name: "Moño y gafas", look: { hairStyle: "bun", topColor: "#7ec8b0", glasses: true } },
-    ] },
-    perro: { story: "Pastor alemán: se come todo lo que vuela.", power: "Come de todo: jamón, queso, huevos…", outfits: [
-      { name: "Al natural", look: {} },
-      { name: "Pañuelo", look: { bandana: "#d63a32" } },
-      { name: "Collar", look: { collar: "#2f6fd6" } },
-      { name: "Gorra y gafas", look: { glasses: true, hat: HAT("cap", "#f2b134") } },
-    ] },
-  };
-  for (const c of CHARACTERS) Object.assign(c, EXTRA[c.id]);
+  CHARACTERS[0].outfits = [{ name: "Gris", look: {} }];
 
   // ---------- Los famosos de la zona Premium (23/11/2026, famosos.js) ----------
-  // Van después de los amigos y antes de «tu personaje», que siempre es el último.
+  // Van antes de «tu personaje», que siempre es el último.
   // No dan ninguna ventaja al jugar: así el ranking sigue siendo justo cuando sean de pago.
   const FAMOSOS = (window.ElsPanetsFamosos && window.ElsPanetsFamosos.list) || [];
   for (const f of FAMOSOS) CHARACTERS.push(f);
@@ -553,7 +459,6 @@
     const i = outfitMem[def.id];
     return def.outfits && def.outfits[i] && outfitUnlocked(i) ? i : 0;
   }
-  function setOutfit(def, i) { outfitMem[def.id] = i; store.set(outfitKey(def.id), i); }
   // el personaje con su ropa puesta (la elegida, o la que se diga). No modificar lo que devuelve.
   function dressed(def, i) {
     const idx = i == null ? outfitIndex(def) : i, o = def.outfits && def.outfits[idx];
@@ -718,7 +623,7 @@
     if (!MUNDO || !MUNDO.ROUTE[i]) return;
     const id = MUNDO.ROUTE[i].id;
     if (pass.s[id]) return;
-    pass.s[id] = todayKey(); runStamps.push(MUNDO.ROUTE[i].name);
+    pass.s[id] = todayKey(); runStamps.push(bonito(MUNDO.ROUTE[i].name));
     pass.nuevos = (pass.nuevos || 0) + 1;
     addHucha(STAMP_PANETS);
     stampBanner = true; placeBanner = 3.2;
@@ -737,7 +642,8 @@
   const CHAR_KEY = "elsPanetsCharacter";
   let charIndex = Math.max(0, CHARACTERS.findIndex((c) => c.id === store.get(CHAR_KEY, "gris")));
   let viewIndex = charIndex; // el que se está mirando en el inicio
-  const charUnlocked = (i) => (CHARACTERS[i].premium ? !!famOwned[CHARACTERS[i].id] : CHARACTERS[i].custom ? customState() === "aprobado" : best >= CHARACTERS[i].unlock || friendFree(CHARACTERS[i].id));
+  const charUnlocked = (i) => (CHARACTERS[i].viejo ? false : CHARACTERS[i].premium ? !!famOwned[CHARACTERS[i].id] : CHARACTERS[i].custom ? customState() === "aprobado" : true);
+  if (CHARACTERS[charIndex].viejo) charIndex = viewIndex = 0; // tenía elegido uno de los de antes
   const selectedChar = () => rep ? rep.def : (charUnlocked(charIndex) ? CHARACTERS[charIndex] : CHARACTERS[0]);
   // tu personaje solo sale en la fila cuando ya lo has creado; para crearlo está el botón del gris
   const customShown = () => customState() === "aprobado";
@@ -745,6 +651,7 @@
   function viewChar(i) {
     const n = shownCount();
     viewIndex = (i + n) % n;
+    if (CHARACTERS[viewIndex].viejo) viewIndex = 0;
     if (charUnlocked(viewIndex)) { charIndex = viewIndex; store.set(CHAR_KEY, CHARACTERS[viewIndex].id); }
   }
 
@@ -752,9 +659,11 @@
   function stepChar(dir) {
     const n = shownCount();
     let k = viewIndex;
-    for (let t = 0; t < n; t++) { k = (k + dir + n) % n; if (!CHARACTERS[k].premium || famOwned[CHARACTERS[k].id]) break; }
+    for (let t = 0; t < n; t++) { k = (k + dir + n) % n; if (charUnlocked(k)) break; }
     viewChar(k);
   }
+  // cuántos puedes elegir: con uno solo, las flechas del inicio sobran
+  const cuantos = () => { let n = 0; for (let i = 0; i < CHARACTERS.length; i++) if (charUnlocked(i)) n++; return n; };
 
   // ---------- Cielo: las horas del día ----------
   // La partida empieza a las 8 de la mañana y cada empanadilla adelanta el reloj
@@ -831,7 +740,7 @@
 
   // ---------- Estado de la partida ----------
   // COUNT: la cuenta «3, 2, 1» al volver de la pausa
-  const STATE = { START: 0, READY: 1, PLAY: 2, DYING: 3, OVER: 4, NAME: 5, PAUSE: 6, COUNT: 7, SEGUIR: 8 };
+  const STATE = { START: 0, READY: 1, PLAY: 2, DYING: 3, OVER: 4, NAME: 5, PAUSE: 6, COUNT: 7, SEGUIR: 8, TUTO: 9, CUENTO: 10 };
   // 21/11/2026: al chocar, una vez por partida, se puede seguir pagando con lo comido en ella
   // (como en MAGA Taco: no se toca la hucha). Solo en partidas normales.
   const SEGUIR_COST = 10, SEGUIR_SECS = 5;
@@ -851,7 +760,7 @@
   let cols = [], particles = [], floaters = [];
   let bites = [];          // empanadillas pequeñas de las filas de tres
   let nextGapY = null;     // la altura del hueco siguiente, decidida con una columna de adelanto
-  let sinceLastRow = 0, tutStep = -1;
+  let sinceLastRow = 0;
   let score = 0, eaten = 0, speed = 150, gap = 178, distToSpawn = 0, lastGapY = 0;
   let scroll = 0;          // distancia recorrida (para el fondo)
   let worldT = 0;          // reloj general
@@ -873,8 +782,8 @@
   };
   const specialEvery = (ch) => ch.specialEvery || SPECIAL_EVERY;
 
-  // ---------- Las novias de Maykel (02/11/2026) ----------
-  // Cada una sale con piel, pelo, cara y ropa al azar; al cogerla vuela con él
+  // ---------- El objeto «Novia» (02/11/2026) ----------
+  // Cada una sale con piel, pelo, cara y ropa al azar; al cogerla vuela con tu personaje
   // hasta que llega la siguiente.
   const pickOf = (a) => a[Math.floor(Math.random() * a.length)];
   const GIRL_SKINS = [["#f6d2b6", "#dfae8e"], ["#eec09c", "#d39d77"], ["#d9a07a", "#bd8058"], ["#b47a52", "#955c38"], ["#8a5a3c", "#6e4228"], ["#f2c8a8", "#d9a482"]];
@@ -899,14 +808,14 @@
     if (Math.random() < 0.25) g.hat = HAT(pickOf(["cap", "beret", "sunhat"]), pickOf(GIRL_COLORS));
     return g;
   }
-  let girlfriend = null;           // la novia que vuela con Maykel ahora
+  let girlfriend = null;           // la novia que vuela contigo ahora
   const previewGirl = randomGirl(); // la que se ve en la pantalla de Prepárate
   const DOG_FOODS = ["empanada", "jamon", "queso", "huevo", "salchicha", "pollo", "pizza", "hueso"];
   // 05/12/2026: el gato come lo que le gusta a un gato
   const CAT_FOODS = ["pescado", "sardinas", "pescado", "gamba"];
   const isCat = (d) => !!d && d.kind === "critter" && d.species === "gato";
   let pendingSpecial = false;
-  // la foto de MJ: se copia la pantalla, sale un flash y la foto se va a la esquina
+  // la foto de la cámara: se copia la pantalla, sale un flash y la foto se va a la esquina
   let photoPending = false, photoT = -1, camFlash = 0, photoStamp = "";
   const photoCv = document.createElement("canvas");
   photoCv.width = photoCv.height = 300;
@@ -923,7 +832,7 @@
   function empiezaCinta(xy, salida) {
     if (sim || level || raceOn() || START_SCORE || START_EATEN) return;
     const c = selectedChar();
-    cinta = { n: 0, last: 0, ev: [], cab: { v: REGLAS, s: runSeed, m: runMode || "", w: boleto ? boleto.w : 0, r: boleto ? boleto.r : 0, o: boleto ? boleto.o : "", c: c.id, k: c.custom ? [c.kind || "", c.species || ""] : 0, u: UPGRADABLE.map((k) => upgrades[k] || 0).join(""), p: salida, g: groundTop(), a: rival && rival.alto && runMode === "reto" ? rival.alto : 0, x: xy[0], y: xy[1] } };
+    cinta = { n: 0, last: 0, ev: [], cab: { v: REGLAS, s: runSeed, m: runMode || "", w: boleto ? boleto.w : 0, r: boleto ? boleto.r : 0, o: boleto ? boleto.o : "", c: c.id, k: c.custom ? [c.kind || "", c.species || ""].concat(c.special ? [c.special] : []) : 0, u: UPGRADABLE.map((k) => upgrades[k] || 0).join(""), p: salida, g: groundTop(), a: rival && rival.alto && runMode === "reto" ? rival.alto : 0, x: xy[0], y: xy[1] } };
   }
   // un toque es un número (los pasos desde el anterior, en base 36); lo demás lleva su letra delante:
   // R se reanuda tras la pausa, S se paga por seguir y G cambia el alto de la pantalla
@@ -948,7 +857,7 @@
     if (q.a && !(q.m === "reto" && num(q.a, 640 - GROUND_H, 1000 - GROUND_H))) return null;
     let def = CHARACTERS.find((c) => c.id === q.c);
     if (!def) return null;
-    if (def.custom) { if (!Array.isArray(q.k)) return null; def = { id: def.id, custom: true, kind: String(q.k[0]), species: String(q.k[1]), outfits: [] }; }
+    if (def.custom) { if (!Array.isArray(q.k)) return null; def = { id: def.id, custom: true, kind: String(q.k[0]), species: String(q.k[1]), special: SPECIALS[q.k[2]] ? q.k[2] : null, outfits: [] }; }
     const ev = [];
     let at = 0;
     for (const w of q.t ? q.t.split(" ") : []) {
@@ -1075,18 +984,10 @@
   const UPG_KEY = "elsPanetsMejoras", UPGRADABLE = ["iman", "doble", "mini", "paraguas", "lenta", "lluvia"];
   const UPGRADE_COSTS = [40, 80, 150, 250, 400];
   let upgrades = readJSON(UPG_KEY);
-  // Habilidad suave de cada personaje (17/11/2026)
+  // Habilidad suave de cada personaje (17/11/2026). Las de los personajes de antes siguen en ABIL_TIME y en
+  // los abil() sueltos: hacen falta para repetir sus vuelos.
   const ABILITIES = {
     gris: "Suerte de principiante: empieza cada partida con una vida extra",
-    blanco: "Sus fotos valen 2 puntos más",
-    deportista: "Reflejos: la cámara lenta le dura 2 segundos más",
-    nuria: "El imán le dura 1 segundo más",
-    maria: "Encuentra más empanadillas doradas",
-    polo: "Los puntos x2 le duran 2 segundos más",
-    chaqueta: "Su racha da puntos desde la 4.ª empanadilla",
-    perro: "Olfato: la comida cercana va hacia él",
-    maykel: "El mini le dura 2 segundos más",
-    pamela: "El paraguas le dura 2 segundos más",
     propio: "Ahorrador: 10 % más de panets en la hucha",
   };
   const abil = () => selectedChar().id;
@@ -1141,7 +1042,8 @@
   // la historia sigue con sus cinco lugares de siempre.
   const PLACE_EVERY = 50;
   const MUNDO = window.ElsPanetsMundo || null;
-  const worldOn = () => !!MUNDO && !level;
+  let escena = false; // se está viendo una escena del cuento
+  const worldOn = () => !!MUNDO && !level && !escena;
   const nPlaces = () => (worldOn() ? MUNDO.ROUTE.length : PLACES.length);
   // 23/12/2026: el viaje sigue donde lo dejaste: se sale del último país sellado (con el pasaporte lleno,
   // de uno al azar). Un país dura 50 puntos y, como poco, 16 columnas, para que dé tiempo a verlo.
@@ -1222,17 +1124,18 @@
     resetRun();
     placeFrom = placeTo = racePlace(0); placeT = 1; if (worldOn()) MUNDO.reset(placeTo);
     lastGapY = raceOff() + RACE_H / 2 - gap / 2; speed = raceBase(0);
-    tutStep = -1;
     setState(STATE.READY);
     return true;
   }
   const racePlace = (leg) => (worldOn() ? (race.start + leg) % MUNDO.ROUTE.length : 0);
+  // el orden en que viajan los números de un personaje creado (lo nuevo, siempre al final)
+  const SEL_KEYS = ["tipo", "sexo", "piel", "peinado", "pelo", "ojos", "barba", "ropa", "color", "pantalon", "pelaje", "extra", "bandera", "objeto", "boca", "cara", "zapatos", "gafas", "cuello", "muneca", "acomp"];
   // el aspecto de otro jugador: su personaje con su ropa, o el que se ha creado (viene en números)
   function raceLook(r) {
     try {
-      if (r.sel) { const n = String(r.sel).split(".").map(Number), o = {}; ["tipo", "sexo", "piel", "peinado", "pelo", "ojos", "barba", "ropa", "color", "pantalon", "pelaje", "extra", "bandera"].forEach((k, i) => (o[k] = n[i] | 0)); return Object.assign({}, CUSTOM_BASE, window.ElsPanets.buildLook(o)); }
+      if (r.sel) { const n = String(r.sel).split(".").map(Number), o = {}; SEL_KEYS.forEach((k, i) => (o[k] = n[i] | 0)); return Object.assign({}, CUSTOM_BASE, window.ElsPanets.buildLook(o)); }
     } catch (e) {}
-    const [id, o] = String(r.c || "gris").split(":"), def = CHARACTERS.find((c) => c.id === id && !c.custom) || CHARACTERS[0];
+    const [id, o] = String(r.c || "gris").split(":"), def = CHARACTERS.find((c) => c.id === id && !c.custom && !c.viejo) || CHARACTERS[0];
     return dressed(def, clamp(Number(o) || 0, 0, 3));
   }
   // cada rival se pinta una vez en seis posturas de aleteo: dibujar siete a la vez no pesa
@@ -1418,20 +1321,20 @@
   function drawRaceReady() {
     const left = -raceTime(), y = Math.max(LH * 0.2, 118);
     text("¡CARRERA!", LW / 2, y, 46, "#ffd23f", "#5a2a06", 10);
-    text("Gana quien llegue más lejos en " + mmss(RACE_SECS), LW / 2, y + 40, 18, "#fff", "#3b2414", 5);
+    pildora("Gana quien llegue más lejos en " + mmss(RACE_SECS), LW / 2, y + 42, 17);
     if (left > 0 && left < 9) {
       const n = Math.ceil(left), f = 1 - (left - (n - 1));
       if (n <= 3 && countTick !== n) { countTick = n; snd.tick(n); }
       ctx.save(); ctx.globalAlpha = Math.min(clamp(f / 0.2, 0, 1), clamp((1 - f) / 0.3, 0, 1));
-      const sc = 1.08 - 0.08 * easeOut(f); ctx.translate(LW / 2 + 40, LH * 0.45); ctx.scale(sc, sc);
+      const sc = 1.08 - 0.08 * easeOut(f); ctx.translate(LW / 2 + (best < 15 ? 130 : 40), LH * 0.45); ctx.scale(sc, sc);
       text(String(n), 0, 0, 96, "#fff", "#2a1c14", 12); ctx.restore();
     }
-    drawFood(counterFood(), LW / 2 - 92, LH * 0.62, 0, 1, true);
-    text("Come para ir más rápido", LW / 2 + 26, LH * 0.62, 17, "#fff", "#3b2414", 5);
+    pildora("Come para ir más rápido", LW / 2 + 22, LH * 0.62, 17);
+    drawFood(counterFood(), LW / 2 - 104, LH * 0.62, 0, 1, true);
     // quien nunca ha jugado (un amigo invitado) tiene que ver aquí cómo se vuela
-    const nuevo = store.get(TUTORIAL_KEY, null) === null;
-    text(nuevo ? "Toca la pantalla para volar" : "Si chocas, sigues tras un momento", LW / 2, LH * 0.62 + 36, nuevo ? 21 : 17, nuevo ? "#ffd23f" : "#fff", "#3b2414", 5);
-    if (nuevo) drawTapHint(LW / 2, LH * 0.62 + 66);
+    const nuevo = best < 15;
+    pildora(nuevo ? "Toca la pantalla para volar" : "Si chocas, sigues tras un momento", LW / 2, LH * 0.62 + 44, nuevo ? 19 : 17, nuevo ? "#ffd23f" : "#fff");
+    if (nuevo) dedoQueToca(true);
   }
   function beginRace() {
     setState(STATE.PLAY);
@@ -1513,25 +1416,32 @@
   const STORY_KEY = "elsPanetsHistoria";
   let story = readJSON(STORY_KEY);
   const saveStory = () => store.set(STORY_KEY, JSON.stringify(story));
-  const STORY_INTRO = "Se acerca la gran fiesta de los Panets, pero una gaviota glotona ha robado las bandejas de comida. ¡Hay que recuperarlas antes de que empiece!";
+  // 24/12/2026: el cuento ya no son párrafos, son escenas dibujadas (cuento.js). Los vecinos son inventados.
   const WORLDS = [
-    { place: 0, name: "Caracas", friend: "blanco", dish: "las empanadillas",
-      intro: "La gaviota ha pasado por Caracas y se ha llevado las empanadillas de MJ. ¡A por ella por encima de los tejados!",
-      end: "¡Bandeja recuperada! MJ ya tiene sus empanadillas para la fiesta. La gaviota ha volado hacia el mar…" },
-    { place: 1, name: "La playa", friend: "chaqueta", dish: "el mangú",
-      intro: "En la playa, la gaviota le ha quitado a Isidro su mangú. ¡Que no se lo coma antes de llegar al agua!",
-      end: "¡El mangú está a salvo! Isidro se apunta a la fiesta. La gaviota sube hacia la montaña…" },
-    { place: 2, name: "La montaña", friend: "pamela", dish: "el biberón del bebé",
-      intro: "Entre la nieve, la gaviota se ha llevado el biberón del bebé de Pamela. ¡Hay que devolvérselo ya!",
-      end: "¡Biberón recuperado! El bebé ya está contento y Pamela viene a la fiesta. La gaviota baja al pueblo…" },
-    { place: 3, name: "El pueblo", friend: "maria", dish: "la crema catalana",
-      intro: "En el pueblo blanco, la gaviota ha robado la crema catalana de María. ¡Tras ella por los tejados!",
-      end: "¡Crema catalana a salvo! María se suma a la fiesta. La gaviota vuela hacia Barcelona…" },
-    { place: 4, name: "Barcelona", friend: "nuria", dish: "el pa amb tomàquet",
-      intro: "Última parada: Barcelona. La gaviota tiene el pa amb tomàquet de Núria. ¡Es la bandeja que falta!",
-      end: "¡Todas las bandejas de vuelta! Núria trae el pa amb tomàquet y empieza la gran fiesta de los Panets. ¡Enhorabuena!" },
+    { place: 0, name: "Caracas", flag: "ve", quien: "carmela", dish: "Las empanadillas",
+      niveles: ["Primeros aleteos", "Sobre los tejados", "El mercado", "Hora punta", "Entre las torres", "Viento del Ávila", "¡Ya casi es mía!", "¡La gaviota!"],
+      intro: "Carmela se ha quedado sin empanadillas.", end: "Carmela ya tiene sus empanadillas. ¡Y tú, su cámara!" },
+    { place: 1, name: "La playa", flag: "do", quien: "tomas", dish: "El mangú",
+      niveles: ["Olor a mar", "Las sombrillas", "El chiringuito", "Entre palmeras", "Marea alta", "Olas grandes", "Rumbo al muelle", "¡La gaviota!"],
+      intro: "La gaviota le ha quitado el mangú a Tomás.", end: "Tomás ya tiene su mangú, y estaba entero. Qué raro…" },
+    { place: 2, name: "La montaña", flag: "hn", quien: "vera", dish: "El biberón",
+      niveles: ["Primera nevada", "Los abetos", "Las cabañas", "El telesilla", "Aire frío", "La cumbre", "Cuesta abajo", "¡La gaviota!"],
+      intro: "El bebé de Vera se ha quedado sin biberón.", end: "El bebé vuelve a sonreír. ¿Para qué quería un biberón?" },
+    { place: 3, name: "El pueblo", flag: "cat", quien: "paco", dish: "La crema catalana",
+      niveles: ["Calles blancas", "La plaza", "Ropa tendida", "El campanario", "La fuente", "La siesta", "Últimas casas", "¡La gaviota!"],
+      intro: "A Paco le han robado su crema catalana.", end: "Paco oyó piar a alguien muy pequeño…" },
+    { place: 4, name: "Barcelona", flag: "cat", quien: "merce", dish: "El pa amb tomàquet",
+      niveles: ["La Rambla", "El mercado", "Los mosaicos", "El puerto", "Las torres", "Viento de mar", "El último tejado", "¡La gaviota!"],
+      intro: "Falta el último plato: el pa amb tomàquet de Mercè.", end: "¡La fiesta está completa! Con cuatro invitados más." },
   ];
   const LEVELS_PER_WORLD = 8;
+  // los objetos para tu personaje: con este récord, o acabando el capítulo «w» de la historia (-1: solo con récord)
+  const OBJETOS = [
+    { id: "camara", name: "Cámara", art: "la cámara", pts: 5, w: 0 }, { id: "tequila", name: "Tequila", art: "el tequila", pts: 15, w: -1 },
+    { id: "patomaquet", name: "Pa amb tomàquet", art: "el pa amb tomàquet", pts: 20, w: 4 }, { id: "crema", name: "Crema catalana", art: "la crema catalana", pts: 25, w: 3 },
+    { id: "vino", name: "Vino", art: "el vino", pts: 30, w: -1 }, { id: "mangu", name: "Mangú", art: "el mangú", pts: 40, w: 1 },
+    { id: "novia", name: "Novia", art: "la novia", pts: 70, w: -1 }, { id: "biberon", name: "Biberón", art: "el biberón", pts: 80, w: 2 },
+  ];
   const SPECIAL_GOALS = ["dorada", "sinPoderes", "racha", "filas"];
   function makeLevel(w, n) {
     const boss = n === LEVELS_PER_WORLD - 1;
@@ -1542,15 +1452,15 @@
   }
   function goalTexts(L) {
     const sp = { dorada: "Cómete la empanadilla dorada", sinPoderes: "No cojas ningún poder", racha: "Haz una racha de " + L.k + " seguidas", filas: "Completa una fila de tres" }[L.special];
-    return [(L.boss ? "Alcanza a la gaviota" : "Llega a la meta") + " (" + L.len + " columnas)", "Come " + L.foodGoal + " empanadillas", sp];
+    return [(L.boss ? "Alcanza a la gaviota" : "Llega a la meta") + " (" + L.len + " columnas)", "Come " + L.foodGoal + " bocados", sp];
   }
   // 23/12/2026: se apunta qué se ha hecho en cada nivel («h»: meta 1, comida 2, reto 3), y se suma entre intentos
   const levelDid = (w, n, b) => !!(story.h && story.h[w + "-" + n + ":" + b]);
   const levelMarked = (w, n) => [1, 2, 3].some((b) => levelDid(w, n, b));
   const levelStars = (w, n) => story[w + "-" + n] || 0;
   const worldDone = (w) => levelStars(w, LEVELS_PER_WORLD - 1) > 0;
+  const objOpen = (o) => best >= o.pts || worldDone(o.w);
   const levelOpen = (w, n) => (n === 0 ? w === 0 || worldDone(w - 1) : levelStars(w, n - 1) > 0);
-  const friendFree = (id) => WORLDS.some((W, w) => W.friend === id && worldDone(w));
   const totalStars = () => Object.values(story).reduce((a, b) => a + (Number(b) || 0), 0);
   let level = null, levelResult = null;
   // dificultad dentro de un nivel: según el mundo y el nivel, y sube un poco al avanzar
@@ -1594,8 +1504,9 @@
     snd.record(); vibrate([20, 40, 20]);
     burst(player.x, player.y - 10, ["#ffd23f", "#ffffff", "#f59e0b"], 30, 200);
     finishLevel(true);
-    setState(STATE.OVER);
-    pressLockUntil = worldT + 0.9;
+    const fin = () => { setState(STATE.OVER); pressLockUntil = worldT + 0.9; };
+    // al recuperar un plato por primera vez, primero la escena y luego las estrellas
+    if (levelResult.newWorld) verEscena("c" + level.w + "b", fin); else fin();
   }
   function nextLevelOf(L) {
     if (L.n < LEVELS_PER_WORLD - 1) return [L.w, L.n + 1];
@@ -1662,13 +1573,64 @@
   function goReady() {
     resetRun();
     loadRanking();
-    // la primera vez, el tutorial de 3 pasos
-    tutStep = store.get(TUTORIAL_KEY, null) === null ? 0 : -1;
+    antesDeVolar();
+  }
+
+  // ---------- Lo que se ve antes de volar (24/12/2026) ----------
+  // Quien abre el juego por primera vez ve de qué va (cuatro frases) y aprende a volar tocando. Al empezar
+  // cada capítulo de la historia, su escena. Todo sale una sola vez y se puede saltar.
+  const VISTO_KEY = "elsPanetsCuentoVisto";
+  const visto = readJSON(VISTO_KEY);
+  const marcaVisto = (id) => { if (!visto[id]) { visto[id] = 1; store.set(VISTO_KEY, JSON.stringify(visto)); } };
+  function antesDeVolar() {
+    const nuevo = store.get(TUTORIAL_KEY, null) === null;
+    if (cuento && level && level.n === 0) {
+      if (level.w === 0 && !visto.intro) { verEscena("intro", antesDeVolar); return; }
+      if (!visto["c" + level.w + "a"]) { verEscena("c" + level.w + "a", antesDeVolar); return; }
+    } else if (cuento && nuevo && runMode === null && !level && !visto.intro) { verEscena("intro", antesDeVolar); return; }
+    if (nuevo && tutorial) { tutorial.empieza(); setState(STATE.TUTO); return; }
     setState(STATE.READY);
   }
+  function finTutorial() {
+    store.set(TUTORIAL_KEY, "1");
+    cols.length = 0; particles.length = 0; floaters.length = 0;
+    player.vy = 0; player.rot = 0; player.y = LH * 0.42;
+    setState(STATE.READY);
+  }
+  // pinta una escena del cuento encima del mundo y, al acabar, deja todo como estaba
+  function verEscena(id, fin) {
+    if (!cuento || !cuento.ESCENAS[id]) { fin(); return; }
+    const antes = [placeFrom, placeTo, placeT, skyHour];
+    escena = true;
+    cols.length = 0; bites.length = 0; particles.length = 0; floaters.length = 0; trail.length = 0;
+    cuento.empieza(id, () => {
+      escena = false; marcaVisto(id);
+      [placeFrom, placeTo, placeT, skyHour] = antes;
+      fin();
+    });
+    placeFrom = placeTo = cuento.lugar(); placeT = 1; placeBanner = 0; skyHour = cuento.hora();
+    setState(STATE.CUENTO);
+  }
+  // lo que el tutorial y el cuento necesitan del juego
+  const KIT = {
+    get ctx() { return ctx; }, LW, get LH() { return LH; }, get gt() { return groundTop(); }, get pad() { return topPad; }, get t() { return worldT; },
+    player, cols, GRAVITY, COL_W, text, roundRect, button, drawChar, drawFood, pildora, mano, saltar, gaviota: drawGull,
+    fuente: fontOf, clic: () => snd.click(), aviso: () => snd.tick(0),
+    corre: (dx) => { scroll += dx; },
+    columna: (x, gapY, gap) => ({ x, gapY, gap, passed: false, food: true, kind: plainFood(), eaten: false, bob: 0, pull: 0, fdy: 0, place: worldOn() ? MUNDO.ROUTE[placeTo].col : placeTo, cty: worldOn() ? placeTo : -1, flag: placeFlag(), girl: null }),
+    come: (x, y) => { player.eatT = 0.3; snd.eat(); vibrate(8); burst(x, y, BITE_COLORS, 9, 120); floaters.push({ x: x + 20, y, txt: "+3", t: 0, size: 26 }); },
+    bien: () => { snd.record(); burst(player.x, player.y - 10, ["#ffd23f", "#ffffff", "#7dff9a"], 22, 180); },
+    aletea: () => { player.vy = FLAP_V; snd.flap(); }, fin: finTutorial,
+    premio: () => snd.record(), pasa: () => snd.tick(1), grazna: () => snd.grazna(),
+    objeto: (id) => (OBJETOS.find((o) => o.id === id) || { name: "" }).name,
+    yo: () => worn(selectedChar()), miNombre: () => { const c = selectedChar(); return c.name ? niceName(c.name) : "El gris"; },
+  };
+  const tutorial = window.ElsPanetsTutorial ? window.ElsPanetsTutorial(KIT) : null;
+  const cuento = window.ElsPanetsCuento ? window.ElsPanetsCuento(KIT) : null;
 
   // vuelve al inicio (botón INICIO y botón «atrás»)
   function goHome() {
+    escena = false;
     level = null; levelResult = null; runMode = null; rival = null; race = null;
     resetRun();
     viewIndex = charIndex;
@@ -2023,39 +1985,39 @@
     if (!lb || !lb.ranking) return;
     lb.ranking().then((r) => { rankCache = limpia(r); mirar(r.map((x) => x.q), () => { rankCache = limpia(r); }); }).catch(() => {});
   }
+  // «ESTADOS UNIDOS» → «Estados Unidos» (los nombres de los países están guardados en mayúsculas)
+  const bonito = (n) => String(n || "").toLowerCase().replace(/(^|[\s-])(\p{L})/gu, (m, a, b) => a + b.toUpperCase()).replace(/ (De|Del|La|El|Y) /g, (m) => m.toLowerCase());
   const niceName = (n) => { n = String(n || "").trim(); return n.length <= 2 ? n : n.charAt(0).toUpperCase() + n.slice(1).toLowerCase(); };
   function nextGoal() {
     // lo siguiente que se desbloquea con un récord más alto que el que tienes
     const goals = [];
-    for (const c of CHARACTERS) if (!c.custom && c.name && c.unlock > best && !friendFree(c.id)) goals.push([c.unlock, "a " + niceName(c.name)]);
-    for (const p of OUTFIT_PTS) if (p > best) goals.push([p, "ropa nueva"]);
+    for (const o of OBJETOS) if (!objOpen(o)) goals.push([o.pts, o.art]);
     for (const k of SPECIES_KEYS) if (SPECIES[k].pts > best) goals.push([SPECIES[k].pts, SPECIES[k].art]);
     goals.sort((a, b) => a[0] - b[0]);
     return goals[0] || null;
   }
   // «Te faltó 1» / «Te faltaron 3»
   const faltan = (n, pasado) => (pasado ? (n === 1 ? "Te faltó " : "Te faltaron ") : n === 1 ? "Te falta " : "Te faltan ") + n;
-  // lo que has desbloqueado con el récord de esta partida: amigos y animales
+  // lo que has desbloqueado con el récord de esta partida: objetos y animales para tu personaje
   function unlockedNow() {
     if (!newBest) return null;
-    const fr = CHARACTERS.filter((c) => !c.custom && !c.premium && c.name && c.unlock > prevBest && c.unlock <= best && !friendFree(c.id));
-    const an = SPECIES_KEYS.filter((k) => SPECIES[k].pts > prevBest && SPECIES[k].pts <= best);
-    const n = fr.length + an.length;
-    if (!n) return null;
-    const last = fr[fr.length - 1];
-    return { txt: (last ? "¡" + niceName(last.name) + " se une a los Panets!" : "¡Desbloqueas " + SPECIES[an[an.length - 1]].art + "!") + (n > 1 ? " Y " + (n - 1) + " más" : ""), color: "#7dff9a", face: last || null };
+    const nw = OBJETOS.filter((o) => o.pts > prevBest && o.pts <= best && !worldDone(o.w)).map((o) => [o.pts, o.art])
+      .concat(SPECIES_KEYS.filter((k) => SPECIES[k].pts > prevBest && SPECIES[k].pts <= best).map((k) => [SPECIES[k].pts, SPECIES[k].art])).sort((a, b) => a[0] - b[0]);
+    if (!nw.length) return null;
+    return { txt: "¡Nuevo para tu personaje: " + nw[nw.length - 1][1] + "!" + (nw.length > 1 ? " Y " + (nw.length - 1) + " más" : ""), color: "#7dff9a" };
   }
   // el viaje: cuánto queda para salir del siguiente país
   function tripMessage() {
     if (!worldOn() || runMode !== null || score < 1 || passCount() >= nPlaces()) return null;
     const i = startPlace(), next = MUNDO.ROUTE[i + 1];
-    if (i !== placeTo && !pass.s[MUNDO.ROUTE[i].id]) return { txt: "¡Próxima salida: " + MUNDO.ROUTE[i].name + "!", color: "#7dff9a" };
+    if (i !== placeTo && !pass.s[MUNDO.ROUTE[i].id]) return { txt: "¡Próxima salida: " + bonito(MUNDO.ROUTE[i].name) + "!", color: "#7dff9a" };
     if (!next) return null;
     const km = kmOf(i);
-    return { txt: faltan(KM_NEXT - km) + " para viajar a " + next.name, color: "#fff", bar: clamp(km / KM_NEXT, 0.02, 1) };
+    return { txt: faltan(KM_NEXT - km) + " para viajar a " + bonito(next.name), color: "#fff", bar: clamp(km / KM_NEXT, 0.02, 1) };
   }
   function buildOverMessages(sem) {
     const out = [], nuevo = unlockedNow(), viaje = tripMessage();
+    if (best < 10 && score < 4 && !level) out.push({ txt: "Truco: toca justo cuando empiece a caer", color: "#ffd23f" });
     if (nuevo) out.push(nuevo);
     if (runStamps.length) out.push({ txt: (runStamps.length > 1 ? "Sellos nuevos: " : "Sello nuevo: ") + runStamps.slice(-2).join(" y ") + (runStamps.length > 2 ? " y " + (runStamps.length - 2) + " más" : ""), color: "#ffd23f" });
     if (!newBest && best > 0 && score > 0 && best - score <= Math.max(3, Math.round(best * 0.2))) {
@@ -2374,35 +2336,31 @@
     if (uiMemo && uiLH === LH && uiPad === topPad && uiCount === shownCount()) return uiMemo;
     uiLH = LH; uiPad = topPad; uiCount = shownCount();
     const cx = LW / 2;
-    const overCardY = Math.max(120, Math.min(LH * 0.27, LH - 530)), titleY = Math.max(LH * 0.12, 100 + topPad);
+    const overCardY = Math.max(120, Math.min(LH * 0.27, LH - 530)), titleY = Math.max(LH * 0.125, 116 + topPad);
+    const charY = Math.max(LH * 0.31, titleY + 114), playY = Math.max(LH * 0.45, charY + 88), histY = playY + 80, cardsY = histY + 62;
     return uiMemo = {
-      titleY, regalo: { x: cx + 132, y: LH * 0.45 + 246, r: 22 },
-      gear: { x: 36, y: 40 + topPad, r: 22 },
-      cuenta: { x: 92, y: 40 + topPad, r: 22 },
+      titleY, regalo: { x: cx + 132, y: cardsY + 110, r: 22 },
+      gear: { x: 36, y: 34 + topPad, r: 22 },
+      cuenta: { x: 92, y: 34 + topPad, r: 22 },
       pause: { x: 32, y: 36 + topPad, r: 18 },
       resume: { x: cx - 110, y: LH * 0.4 + 44, w: 220, h: 60 },
       pauseHome: { x: cx - 80, y: LH * 0.4 + 126, w: 160, h: 48 },
-      rank: { x: LW - 36, y: 40 + topPad, r: 22 },
-      pass: { x: LW - 92, y: 40 + topPad, r: 22 }, // 05/12/2026: pasaporte (en el inicio)
-      misiones: { x: LW - 92, y: 40 + topPad, r: 22 },
-      charY: LH * 0.31,
-      prev: { x: cx - 118, y: LH * 0.31, r: 22 },
-      next: { x: cx + 118, y: LH * 0.31, r: 22 },
-      play: { x: cx - 100, y: LH * 0.45, w: 200, h: 64 },
-      cardY: LH * 0.45 + 82,
-      portraits: CHARACTERS.slice(0, shownCount()).map((c, i, a) => { const st = Math.min(46, 350 / a.length); return { i, x: cx - (a.length - 1) * st / 2 + i * st, y: LH * 0.45 + 82 + 50, r: Math.min(19, st / 2 - 2.5) }; }), // 04/11: tarjeta más ancha
-      create: { x: cx - 95, y: LH * 0.45 + 82 + 97, w: 190, h: 42 },
-      outfits: OUTFIT_PTS.map((p, i) => ({ i, x: cx - 75 + i * 50, y: LH * 0.45 + 82 + 118, r: 18 })),
-      edit: { x: cx - 75, y: LH * 0.45 + 82 + 103, w: 150, h: 33 },
-      caja: { x: cx + 6, y: LH * 0.45 + 82 + 172 + 30 - 18, w: 170, h: 36 },
+      rank: { x: LW - 36, y: 34 + topPad, r: 22 },
+      pass: { x: LW - 100, y: 34 + topPad, r: 22 }, // 05/12/2026: pasaporte (en el inicio)
+      misiones: { x: LW - 98, y: 34 + topPad, r: 22 },
+      charY,
+      prev: { x: cx - 118, y: charY - 6, r: 22 },
+      next: { x: cx + 118, y: charY - 6, r: 22 },
+      crea: { x: cx - 112, y: charY + 41, w: 224, h: 34 },
+      play: { x: cx - 122, y: playY, w: 244, h: 68 },
       // 17/11/2026: inicio nuevo
-      hist: { x: cx - 110, y: LH * 0.45 + 74, w: 220, h: 46 },
-      mPers: { x: cx - 184, y: LH * 0.45 + 134, w: 88, h: 76 },
-      mShop: { x: cx - 90, y: LH * 0.45 + 134, w: 88, h: 76 },
-      mMis: { x: cx + 4, y: LH * 0.45 + 134, w: 88, h: 76 },
-      mRetos: { x: cx + 98, y: LH * 0.45 + 134, w: 88, h: 76 },
-      charBox: { x: cx - 70, y: LH * 0.31 - 80, w: 140, h: 120 },
-      titleBox: { x: cx - 150, y: titleY - 40, w: 300, h: 80 },
+      hist: { x: cx - 122, y: histY, w: 244, h: 52 },
+      mPers: { x: cx - 188, y: cardsY, w: 91, h: 78 },
+      mShop: { x: cx - 93, y: cardsY, w: 91, h: 78 },
+      mMis: { x: cx + 2, y: cardsY, w: 91, h: 78 },
+      mRetos: { x: cx + 97, y: cardsY, w: 91, h: 78 },
+      charBox: { x: cx - 70, y: charY - 62, w: 140, h: 102 },
+      titleBox: { x: cx - 150, y: titleY - 34, w: 300, h: 60 },
       overCard: { x: cx - 160, y: overCardY, w: 320, h: 240 },
       again: { x: cx - 150, y: overCardY + 262, w: 160, h: 58 },
       home: { x: cx + 20, y: overCardY + 262, w: 130, h: 58 },
@@ -2431,13 +2389,16 @@
     if (p && (state === STATE.START || (state === STATE.PAUSE && stateT > 0.35)) && inCircle(p, u.gear)) { snd.click(); if (window.ElsPanetsUI) window.ElsPanetsUI.openSettings(); return; }
     if (p && state === STATE.START && giftReady() && inCircle(p, u.regalo)) { snd.click(); openGift(); return; }
     if (p && state === STATE.START && inCircle(p, u.cuenta)) { snd.click(); if (window.ElsPanetsCuenta) window.ElsPanetsCuenta.open(); return; }
-    if (p && state === STATE.START && MUNDO && inCircle(p, u.pass)) { snd.click(); if (window.ElsPanetsUI && window.ElsPanetsUI.openPass) window.ElsPanetsUI.openPass(); return; }
-    if (p && (state === STATE.START || state === STATE.OVER) && inCircle(p, u.rank)) { snd.click(); showLeaderboard(); return; }
+    if (p && state === STATE.START && MUNDO && !novato() && inCircle(p, u.pass)) { snd.click(); if (window.ElsPanetsUI && window.ElsPanetsUI.openPass) window.ElsPanetsUI.openPass(); return; }
+    if (p && ((state === STATE.START && !novato()) || state === STATE.OVER) && inCircle(p, u.rank)) { snd.click(); showLeaderboard(); return; }
     if (p && state === STATE.OVER && inCircle(p, u.misiones) && window.ElsPanetsProgreso) { snd.click(); window.ElsPanetsProgreso.open(); return; }
 
     switch (state) {
       case STATE.START:
         if (!p) { if (charUnlocked(viewIndex)) { snd.click(); level = null; levelResult = null; runMode = null; rival = null; goReady(); } return; }
+        // «Crea tu personaje» (o cambiarlo), debajo del personaje
+        if (inRect(p, u.crea) && (!CHARACTERS[viewIndex].premium)) { snd.click(); seeFriends(); if (window.ElsPanetsUI) window.ElsPanetsUI.openCreator(customState() === "aprobado" ? customChar : null); return; }
+        if (novato()) { if (inRect(p, u.play)) { snd.click(); level = null; levelResult = null; runMode = null; rival = null; goReady(); } return; }
         if (inRect(p, u.hist)) { snd.click(); if (window.ElsPanetsUI && window.ElsPanetsUI.openStory) window.ElsPanetsUI.openStory(); return; }
         // los tres botones grandes del inicio y el personaje (abre la pantalla de personajes)
         if (inRect(p, u.mPers) || inRect(p, u.charBox)) { snd.click(); seeFriends(); if (window.ElsPanetsUI && window.ElsPanetsUI.openChars) window.ElsPanetsUI.openChars(); return; }
@@ -2452,24 +2413,16 @@
         }
         if (CHARACTERS[viewIndex].custom && inRect(p, u.play) && customState() === "libre") { snd.click(); if (window.ElsPanetsUI) window.ElsPanetsUI.openCreator(null); return; }
         if (CHARACTERS[viewIndex].premium && !charUnlocked(viewIndex) && inRect(p, u.play)) { snd.click(); if (window.ElsPanetsUI) window.ElsPanetsUI.openBox("premium"); return; }
-        if (inCircle(p, u.prev)) { stepChar(-1); snd.click(); return; }
-        if (inCircle(p, u.next)) { stepChar(1); snd.click(); return; }
-        {
-        }
+        if (cuantos() > 1 && inCircle(p, u.prev)) { stepChar(-1); snd.click(); return; }
+        if (cuantos() > 1 && inCircle(p, u.next)) { stepChar(1); snd.click(); return; }
         if (inRect(p, u.play) && charUnlocked(viewIndex)) { snd.click(); level = null; levelResult = null; runMode = null; rival = null; goReady(); }
         return;
       case STATE.READY:
-        // tutorial: cada toque pasa al paso siguiente; al acabar ya no vuelve a salir
-        if (tutStep >= 0) {
-          if (stateT < 0.5) return;
-          snd.click();
-          stateT = 0;
-          if (++tutStep > 2) { tutStep = -1; store.set(TUTORIAL_KEY, "1"); }
-          return;
-        }
         if (runMode === "carrera") return;
         if (stateT > 0.15) beginPlay();
         return;
+      case STATE.TUTO: tutorial.toca(p); return;
+      case STATE.CUENTO: cuento.toca(p); return;
       case STATE.PLAY:
         if (p && raceOn() && inCircle(p, u.pause)) { snd.click(); if (window.ElsPanetsUI && window.ElsPanetsUI.openLive) window.ElsPanetsUI.openLive(); return; }
         if (p && runMode !== "carrera" && inCircle(p, u.pause)) { snd.click(); pauseGame(); return; }
@@ -2563,7 +2516,8 @@
     if (raceOn() && state !== STATE.START) { if (window.ElsPanetsUI && window.ElsPanetsUI.openLive) window.ElsPanetsUI.openLive(); return; }
     if (state === STATE.PLAY || state === STATE.COUNT) pauseGame();
     else if (state === STATE.PAUSE) leaveRun();
-    else if (state === STATE.READY || state === STATE.OVER) goHome();
+    else if (state === STATE.CUENTO) cuento.acaba(); // «atrás» se salta la escena
+    else if (state === STATE.READY || state === STATE.OVER || state === STATE.TUTO) goHome();
   }
   window.addEventListener("popstate", () => {
     guard = false;
@@ -2579,7 +2533,7 @@
   window.addEventListener("keydown", (e) => {
     if (state === STATE.NAME || (window.ElsPanetsUI && window.ElsPanetsUI.isOpen())) return;
     if (state === STATE.START && (e.code === "ArrowLeft" || e.code === "ArrowRight")) {
-      viewChar(viewIndex + (e.code === "ArrowLeft" ? -1 : 1));
+      stepChar(e.code === "ArrowLeft" ? -1 : 1);
       snd.click();
       return;
     }
@@ -2625,7 +2579,7 @@
     switch (state) {
       case STATE.START:
         player.x = lerp(player.x, LW / 2, Math.min(1, dt * 6));
-        player.y = LH * 0.31 + Math.sin(worldT * 2.4) * 6;
+        player.y = ui().charY + Math.sin(worldT * 2.4) * 6;
         player.rot = 0;
         player.flap += dt * 9;
         break;
@@ -2635,7 +2589,10 @@
         player.y = LH * 0.42 + Math.sin(worldT * 3) * 7;
         player.rot = 0;
         player.flap += dt * 10;
+        brinco += (saltito() - brinco) * Math.min(1, dt * 14);
         break;
+      case STATE.TUTO: brinco = 0; tutorial.paso(dt); break;
+      case STATE.CUENTO: cuento.paso(dt); break;
       case STATE.PLAY:
         stepPlay(dt);
         break;
@@ -3922,12 +3879,11 @@
 
   // Cada personaje tiene la bandera de su tierra (la del ranking por países)
   const FLAG_H = 12;
-  const FLAGS = { blanco: "ve", maykel: "ve", gris: "ve", deportista: "ec", maria: "cat", polo: "cat", nuria: "cat", perro: "cat", chaqueta: "do", pamela: "hn" };
-  const flagOf = (def) => FLAGS[def.id] || def.flag || "ve";
+  const flagOf = (def) => def.flag || "ve";
   // 29/11/2026: las columnas llevan la bandera del sitio por el que se pasa, no la del personaje.
   // En la vuelta al mundo, la del país del tramo (en Brasil, la de Brasil); en la historia, la de
-  // la tierra de cada mundo (la del amigo que se rescata allí). Cada columna guarda la suya al salir.
-  const placeFlag = () => (level ? FLAGS[(WORLDS[level.w] || WORLDS[0]).friend] || "ve" : worldOn() ? MUNDO.ROUTE[placeTo].id : "ve");
+  // la tierra de cada capítulo. Cada columna guarda la suya al salir.
+  const placeFlag = () => (level ? (WORLDS[level.w] || WORLDS[0]).flag : worldOn() ? MUNDO.ROUTE[placeTo].id : "ve");
   let colFlag = null;
   function drawFlagBand(x, y, w, h, f) {
     if (!FLAG_NAMES[f] && WORLD_SET.has(f)) { drawWorldBand(x, y, w, h, f); return; }
@@ -5422,9 +5378,10 @@
   }
 
   // Pastor alemán: rema con las patas, mueve las orejas y la cola
+  const PERRO = ["#c98f4f", "#e2b277", "#2b211b"]; // pastor alemán
   function drawDog(px, py, rot, flapPh, scale, mood, d) {
     d = d || {};
-    const TAN = "#c98f4f", TAN_L = "#e2b277", BLACK = "#2b211b";
+    const [TAN, TAN_L, BLACK] = d.fur || PERRO;
     ctx.save();
     ctx.translate(px, py);
     ctx.rotate(rot);
@@ -5626,6 +5583,10 @@
       colors: [["#ffffff", "#fdf2ff", "Blanco"], ["#ffd6ec", "#fff0f8", "Rosa"]] },
     dragon: { name: "Dragón", art: "el dragón", pts: 400, ear: "none", snout: "dragon", tail: "spiky", horns: true, wings: "bat", spikes: true,
       colors: [["#4caf50", "#d8f0a8", "Verde"], ["#d84a3a", "#ffd0a0", "Rojo"], ["#7a5ac8", "#e0d0ff", "Morado"]] },
+    // 24/12/2026: el perro va el último para no mover los números de los ya creados; tiene su propio dibujo (drawDog)
+    perro: { name: "Perro", art: "el perro", pts: 25, dog: true,
+      colors: [["#c98f4f", "#e2b277", "Pastor alemán", null, "linear-gradient(90deg,#c98f4f 0 50%,#2b211b 0)", "#2b211b"], ["#e8c07a", "#f8e6bd", "Labrador", null, null, "#dcae62"], ["#4a4038", "#7a6a5c", "Negro", null, null, "#241d18"],
+        ["#f3efe6", "#ffffff", "Blanco", null, null, "#ddd5c6"], ["#8a5a34", "#b98658", "Chocolate", null, null, "#5a3820"], ["#f3efe6", "#ffffff", "Blanco y marrón", null, "linear-gradient(90deg,#f3efe6 0 50%,#a8642e 0)", "#a8642e"]] },
   };
   const SPECIES_KEYS = Object.keys(SPECIES);
   const RAINBOW = ["#ff6b9a", "#ffb347", "#ffe066", "#7ad67a", "#6ab7ff", "#b07cff"];
@@ -6274,12 +6235,66 @@
     ctx.strokeStyle = "#3b2414"; ctx.lineWidth = 3; ctx.stroke();
   }
 
+  // una frase sobre el paisaje: siempre blanca y dentro de una píldora oscura, para que se lea en cualquier fondo
+  function pildora(t, x, y, size, color, max, align) {
+    const fs = fitSize(t, size < 20 ? Math.min(size, 18.9) : size, max || LW - 60); // hasta 20, con la letra de leer
+    ctx.font = fontOf(fs);
+    const w = ctx.measureText(t).width + fs * 1.5, h = fs * 1.85, x0 = align === "left" ? x : x - w / 2;
+    ctx.fillStyle = "rgba(40,24,12,0.78)"; roundRect(x0, y - h / 2, w, h, h / 2); ctx.fill();
+    text(t, x0 + w / 2, y + 1, fs, color || "#fff");
+  }
+  // la mano que toca: la punta del dedo está en (x, y); f va de 0 (toca) a 1
+  function mano(x, y, s, f) {
+    const pr = 0.5 + 0.5 * Math.cos(f * Math.PI * 2); // 1 apretando, 0 levantada
+    ctx.save(); ctx.translate(x, y); ctx.scale(s, s); ctx.lineJoin = "round"; ctx.lineCap = "round";
+    // las ondas salen de la punta del dedo al tocar
+    for (const d of [0, 0.22]) {
+      const k = f - d; if (k <= 0 || k > 0.75) continue;
+      ctx.globalAlpha = 1 - k / 0.75; ctx.strokeStyle = "#fff"; ctx.lineWidth = 5; ctx.beginPath(); ctx.arc(0, 0, 9 + k * 44, 0, Math.PI * 2); ctx.stroke();
+      ctx.strokeStyle = "#3b2414"; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.arc(0, 0, 12 + k * 44, 0, Math.PI * 2); ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+    ctx.translate((1 - pr) * 8, (1 - pr) * 13); ctx.rotate(-0.28);
+    ctx.strokeStyle = "#3b2414"; ctx.lineWidth = 3.4;
+    ctx.fillStyle = "#ff8a3c"; roundRect(-13, 60, 44, 20, 6); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = "#fff"; ctx.beginPath();
+    ctx.moveTo(-7.5, 8); ctx.quadraticCurveTo(-7.5, -1, 0, -1); ctx.quadraticCurveTo(7.5, -1, 7.5, 8); ctx.lineTo(7.5, 28);
+    ctx.quadraticCurveTo(12, 23, 17, 27); ctx.quadraticCurveTo(19, 29, 19, 32); ctx.quadraticCurveTo(24, 28, 28, 33); ctx.quadraticCurveTo(29.5, 35, 29.5, 38);
+    ctx.quadraticCurveTo(35, 36, 36.5, 42); ctx.lineTo(34, 56); ctx.quadraticCurveTo(32, 66, 24, 66); ctx.lineTo(0, 66); ctx.quadraticCurveTo(-7, 66, -11, 59);
+    ctx.lineTo(-21, 43); ctx.quadraticCurveTo(-24, 36, -18, 34.5); ctx.quadraticCurveTo(-13, 34, -7.5, 42); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.lineWidth = 2.2; ctx.beginPath(); ctx.moveTo(7.5, 28); ctx.lineTo(7.5, 41); ctx.moveTo(19, 32); ctx.lineTo(18.5, 43); ctx.moveTo(29.5, 38); ctx.lineTo(28.5, 46); ctx.stroke();
+    ctx.fillStyle = "rgba(255,170,150,0.55)"; ctx.beginPath(); ctx.ellipse(0, 5.5, 4, 4.5, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.lineCap = "butt"; ctx.restore();
+  }
+  function saltar(b) {
+    ctx.fillStyle = "rgba(40,24,12,0.72)"; roundRect(b.x, b.y, b.w, b.h, b.h / 2); ctx.fill();
+    ctx.strokeStyle = "rgba(255,255,255,0.75)"; ctx.lineWidth = 2; ctx.stroke();
+    text("Saltar", b.x + b.w / 2 - 7, b.y + b.h / 2 + 1, 17, "#fff");
+    const x = b.x + b.w - 18, y = b.y + b.h / 2; ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.moveTo(x - 4, y - 5.5); ctx.lineTo(x + 4, y); ctx.lineTo(x - 4, y + 5.5); ctx.closePath(); ctx.fill();
+  }
+  // en la salida el personaje da un saltito cada vez que el dedo toca (solo el dibujo: no cambia de dónde se sale)
+  let brinco = 0;
+  const DEDO_S = 1.25; // cada cuánto toca el dedo
+  const dedoF = () => (stateT / DEDO_S) % 1;
+  const saltito = () => { const f = dedoF(); return f < 0.72 ? Math.sin((f / 0.72) * Math.PI) * 26 : 0; };
+  // las primeras partidas, un dedo pequeño sobre el suelo recuerda qué hacer cuando empieza a caer
+  let ayudaA = 0;
+  function ayudaDedo() {
+    const toca = state === STATE.PLAY && !raceOn() && best < 8 && score < 12 && player.vy > 120;
+    ayudaA += ((toca ? 1 : 0) - ayudaA) * (toca ? 0.22 : 0.08);
+    if (ayudaA < 0.03) return;
+    ctx.save(); ctx.globalAlpha = ayudaA;
+    pildora("¡Toca!", LW / 2 - 14, groundTop() + 50, 21, "#ffd23f");
+    ctx.restore();
+    if (ayudaA > 0.5) mano(LW / 2 + 50, groundTop() + 32, 0.6, (worldT * 1.6) % 1);
+  }
+
   // La letra del juego va dentro del juego (fonts/). El inicio espera a que esté lista
   // para no pintar el título con otra letra y cambiarlo después.
   let fontReady = !(document.fonts && document.fonts.load), fontAt = 0;
   if (!fontReady) {
     const ok = () => { if (!fontReady) { fontReady = true; fontAt = worldT; } };
-    document.fonts.load("64px 'Lilita One'", "ELS PANETS").then(ok, ok);
+    Promise.all([document.fonts.load("64px 'Lilita One'", "ELS PANETS"), document.fonts.load("800 16px 'Nunito'", "Els Panets")]).then(ok, ok);
     setTimeout(ok, 3000);
   }
   function title(y) {
@@ -6316,7 +6331,11 @@
 
   let dailyShown = "";
   // letra que se encoge lo justo para caber en un ancho
-  function fitSize(t, size, max) { ctx.font = size + "px " + FONT; return Math.min(size, (size * max) / Math.max(1, ctx.measureText(t).width)); }
+  function fitSize(t, size, max) {
+    const mide = (s) => { ctx.font = fontOf(s); return Math.min(s, (s * max) / Math.max(1, ctx.measureText(t).width)); };
+    const s = mide(size);
+    return size >= 19 && s < 19 ? mide(18.9) : s; // al encoger cambia de letra: se mide otra vez
+  }
   // el regalo del día, arriba en medio, mientras no se haya cogido
   const giftReady = () => { if (best <= 0) return false; const st = dailyState(); return !st.claimed || st.sinRed; };
   function openGift() { if (window.ElsPanetsUI && window.ElsPanetsUI.openDaily) window.ElsPanetsUI.openDaily(); }
@@ -6324,62 +6343,58 @@
     if (viewIndex >= shownCount()) viewChar(0); // lo denegaron mientras lo mirabas
     const u = ui();
     const def = CHARACTERS[viewIndex], open = charUnlocked(viewIndex);
-    const cst = def.custom ? customState() : null; // tu personaje: libre (sin hacer) o aprobado (hecho)
+    const cst = def.custom ? customState() : null;
     if (!fontReady) return;
     title(u.titleY);
-    // la historia del personaje que se mira
-    const story = def.custom ? (cst === "aprobado" ? "Tu personaje, hecho por ti." : "Hazte tu propio personaje.") : def.story;
-    // personaje que se mira, en grande y con su ropa (bloqueado: apagado y con candado).
-    // Con un gorro alto baja un poco y la frase de arriba se pinta encima (16/11/2026).
-    const small = u.charY - u.titleY < 125 ? 0.82 : 1; // pantalla corta: sitio para la frase
+    // personaje que se mira, en grande y con su ropa. Con un gorro alto baja un poco (16/11/2026).
+    const small = u.charY - u.titleY < 125 ? 0.86 : 1; // pantalla corta: sitio para la frase
     const look = open ? worn(def) : dressed(def), tall = look.hat && !OLD_HATS.includes(look.hat.type) ? 8 : 0;
-    ctx.globalAlpha = open ? 1 : def.custom ? (cst === "libre" ? 0.25 : 0.6) : 0.35;
-    if (def.premium) drawChar(look, player.x, player.y + 14, 0, player.flap, 1.32 * small);
-    else drawChar(look, player.x, player.y + tall + (small < 1 ? 8 : 0), 0, player.flap, 1.6 * small);
+    ctx.globalAlpha = open ? 1 : 0.35;
+    if (def.premium) drawChar(look, player.x, player.y + 10, 0, player.flap, 1.24 * small);
+    else drawChar(look, player.x, player.y + tall, 0, player.flap, 1.5 * small);
     ctx.globalAlpha = 1;
-    text(story || "¡Vuela y cómete las empanadillas!", LW / 2, u.titleY + 48, fitSize(story || "¡Vuela y cómete las empanadillas!", story ? 17 : 19, 384), "#fff", "#3b2414", 5);
-    if (cst === "libre") text("+", player.x, player.y - 4, 54, "#ffd23f", "#5a2a06", 8);
-    else if (!open && !def.custom) drawLock(player.x, player.y - 6, 1.6);
-    roundIcon(u.prev, chevLeft);
-    roundIcon(u.next, chevRight);
-    const ny = u.charY + 58;
-    let label = def.name, labelColor = "#fff";
-    if (def.custom) {
-      if (cst === "libre") { label = "CREA TU PERSONAJE"; labelColor = "#ffd23f"; }
-    } else if (!open && def.premium) { label = "★ PREMIUM · " + def.price; labelColor = "#ffd23f"; }
-    else if (!open) { label = "LLEGA A " + def.unlock + " PUNTOS"; labelColor = "#ffd23f"; }
-    if (label) {
-      ctx.fillStyle = "rgba(40,24,12,0.55)";
-      roundRect(LW / 2 - 110, ny - 15, 220, 30, 15); ctx.fill();
-      text(label, LW / 2, ny + 1, 17, labelColor);
+    pildora(def.premium ? def.story || "" : "¡Recupera la comida de la gran fiesta!", LW / 2, u.titleY + 47, 16.5, "#fff", 350);
+    if (!open) drawLock(player.x, player.y - 6, 1.6);
+    if (cuantos() > 1) { roundIcon(u.prev, chevLeft); roundIcon(u.next, chevRight); }
+    // debajo, su nombre; si no es un famoso, es un botón para crear o cambiar el tuyo
+    const etq = def.premium ? (open ? niceName(def.name) : "★ Premium · " + def.price) : def.custom && cst === "aprobado" ? niceName(def.name) + " · Cambiar" : customShown() ? "El gris · Cambiar el tuyo" : "Crea tu personaje";
+    if (def.premium) pildora(etq, LW / 2, u.crea.y + 17, 17, open ? "#fff" : "#ffd23f", 200);
+    else {
+      const b = u.crea, fs = fitSize(etq, 17, b.w - 52);
+      ctx.fillStyle = "rgba(0,0,0,0.22)"; roundRect(b.x, b.y + 4, b.w, b.h, 17); ctx.fill();
+      ctx.fillStyle = "#fff8e6"; roundRect(b.x, b.y, b.w, b.h, 17); ctx.fill(); ctx.strokeStyle = "#3b2414"; ctx.lineWidth = 2.5; ctx.stroke();
+      ctx.font = fontOf(fs); const tw = ctx.measureText(etq).width;
+      text(etq, LW / 2 + 11, b.y + 18, fs, "#3b2414");
+      ctx.save(); ctx.translate(LW / 2 - tw / 2 - 5, b.y + 17); iconLapiz(); ctx.restore();
+      const nv = newFriends(); if (nv) aviso(b.x + b.w - 6, b.y + 3, String(nv));
     }
 
-    const playOk = open || cst === "libre" || def.premium;
-    const pulse = playOk && !calmOn ? 1 + Math.sin(worldT * 4) * 0.025 : 1;
+    const nuevo = novato();
+    const pulse = !calmOn ? 1 + Math.sin(worldT * 3) * 0.018 : 1;
     ctx.save();
-    ctx.translate(LW / 2, u.play.y + u.play.h / 2);
-    ctx.scale(pulse, pulse);
-    ctx.translate(-LW / 2, -(u.play.y + u.play.h / 2));
-    ctx.globalAlpha = playOk ? 1 : 0.5;
-    const playTxt = open ? "JUGAR" : cst === "libre" ? "CREAR" : def.premium ? "CONSEGUIR" : "BLOQUEADO";
-    button(u.play, playTxt, playOk);
-    ctx.globalAlpha = 1;
+    ctx.translate(LW / 2, u.play.y + u.play.h / 2); ctx.scale(pulse, pulse); ctx.translate(-LW / 2, -(u.play.y + u.play.h / 2));
+    if (open) botonDoble(u.play, "JUGAR", nuevo ? "Toca aquí para empezar" : MUNDO ? "Vuelta al mundo · " + bonito(MUNDO.ROUTE[startPlace()].name) : "Vuelo sin fin", true, 32);
+    else button(u.play, def.premium ? "CONSEGUIR" : "CREAR", true);
     ctx.restore();
+    // quien abre el juego por primera vez solo ve lo importante: un botón y un dedo que lo señala
+    if (nuevo) { mano(LW / 2 + 106, u.play.y + 60, 1, (worldT * 0.8) % 1); return; }
 
     // la historia, debajo de jugar (17/11/2026)
-    button(u.hist, "HISTORIA  ★ " + totalStars() + "/" + WORLDS.length * LEVELS_PER_WORLD * 3, false, 18);
-    // tres botones grandes: personajes, tienda y misiones (17/11/2026)
-    menuButton(u.mPers, "PERSONAJES", () => drawCharIcon(selectedChar()), newFriends());
-    menuButton(u.mShop, "TIENDA", () => drawGift(0, 0, 1.25), shopNews() ? "!" : 0, hucha);
+    const cap = WORLDS.findIndex((_, w) => !worldDone(w));
+    botonDoble(u.hist, "HISTORIA", (cap < 0 ? "¡Completa!" : "Capítulo " + (cap + 1) + " · " + WORLDS[cap].name) + " · ★ " + totalStars() + "/" + WORLDS.length * LEVELS_PER_WORLD * 3, false, 24);
+    if (!visto.intro) aviso(u.hist.x + u.hist.w - 8, u.hist.y + 4, "!");
+    // cuatro botones grandes: personajes, tienda, misiones y carreras (17/11/2026)
+    menuButton(u.mPers, "Personajes", () => drawCharIcon(selectedChar()), 0);
+    menuButton(u.mShop, "Tienda", () => drawGift(0, 0, 1.25), shopNews() ? "!" : 0, hucha);
     const pend = window.ElsPanetsProgreso ? window.ElsPanetsProgreso.pending() : 0;
-    menuButton(u.mMis, "MISIONES", () => { ctx.scale(1.15, 1.15); iconMissions(); }, pend ? String(pend) : 0);
-    menuButton(u.mRetos, "CARRERAS", iconRace, 0);
+    menuButton(u.mMis, "Misiones", () => { ctx.scale(1.15, 1.15); iconMissions(); }, pend ? String(pend) : 0);
+    menuButton(u.mRetos, "Carreras", iconRace, 0);
     // mejor puntuación
     const by = u.mPers.y + u.mPers.h + 36;
     ctx.fillStyle = "rgba(40,24,12,0.55)";
     roundRect(LW / 2 - 100, by - 18, 200, 36, 18); ctx.fill();
-    ctx.save(); ctx.translate(LW / 2 - 76, by + 1); ctx.scale(0.8, 0.8); iconTrophy(); ctx.restore();
-    text("MEJOR: " + best, LW / 2 + 8, by + 1, 20, "#fff");
+    ctx.save(); ctx.translate(LW / 2 - 78, by + 1); ctx.scale(0.8, 0.8); iconTrophy(); ctx.restore();
+    text("Tu récord: " + best, LW / 2 + 12, by + 1, fitSize("Tu récord: " + best, 18, 146), "#fff");
     // el premio diario sale solo, una vez, al entrar
     if (giftReady()) {
       roundIcon(u.regalo, () => drawGift(0, 1, 0.62));
@@ -6387,16 +6402,38 @@
     }
   }
 
+  // sin partidas y sin haber aprendido a volar: es la primera vez que abre el juego
+  const novato = () => best === 0 && store.get(TUTORIAL_KEY, null) === null;
+  // un botón con una línea debajo que dice qué hace
+  function botonDoble(b, label, sub, main, size) {
+    button(b, "", main);
+    const y = b.y + b.h / 2;
+    text(label, LW / 2, y - 8, size, main ? "#fff" : "#2f3d55", main ? "#7c3a0a" : null, 6);
+    text(sub, LW / 2, y + (main ? 19 : 15), fitSize(sub, main ? 16 : 15, b.w - 24), main ? "#5a2a06" : "#43536e");
+  }
+  // el globito rojo con un número
+  function aviso(x, y, t) {
+    ctx.fillStyle = "#d63a32"; ctx.beginPath(); ctx.arc(x, y, 10, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.stroke();
+    text(t, x, y + 1, 14, "#fff");
+  }
+  function iconLapiz() {
+    ctx.save(); ctx.rotate(0.7); ctx.strokeStyle = "#3b2414"; ctx.lineWidth = 1.6; ctx.lineJoin = "round";
+    ctx.fillStyle = "#ffb21c"; ctx.fillRect(-3.4, -9, 6.8, 13); ctx.strokeRect(-3.4, -9, 6.8, 13);
+    ctx.fillStyle = "#ff8fb1"; ctx.fillRect(-3.4, -12, 6.8, 3.4); ctx.strokeRect(-3.4, -12, 6.8, 3.4);
+    ctx.fillStyle = "#f6dcb4"; ctx.beginPath(); ctx.moveTo(-3.4, 4); ctx.lineTo(3.4, 4); ctx.lineTo(0, 10); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.restore();
+  }
   // botón grande del inicio: tarjeta clara con su dibujo, su nombre y, si hace falta, un aviso
   // el aviso de la tienda: solo hasta que se entra (y otra vez cuando se vuelve a juntar para una caja)
   const SHOP_SEEN = "elsPanetsTiendaVista";
   let shopSeen = store.get(SHOP_SEEN, "") === "1";
   function seeShop(v) { if (shopSeen !== v) { shopSeen = v; store.set(SHOP_SEEN, v ? "1" : "0"); } }
-  // amigos desbloqueados que aún no has visto (se borra al abrir PERSONAJES)
+  // cosas nuevas para tu personaje que aún no has visto (se borra al abrir Personajes)
   const FR_SEEN_KEY = "elsPanetsAmigosVistos";
   let frSeen = store.get(FR_SEEN_KEY, null) === null ? best : Number(store.get(FR_SEEN_KEY, 0)) || 0;
   if (store.get(FR_SEEN_KEY, null) === null) store.set(FR_SEEN_KEY, best);
-  const newFriends = () => (best <= frSeen ? 0 : CHARACTERS.filter((c) => !c.custom && !c.premium && c.name && c.unlock > frSeen && c.unlock <= best).length);
+  const newFriends = () => (best <= frSeen ? 0 : OBJETOS.filter((o) => o.pts > frSeen && o.pts <= best).length + SPECIES_KEYS.filter((k) => SPECIES[k].pts > frSeen && SPECIES[k].pts <= best).length);
   function seeFriends() { if (frSeen !== best) { frSeen = best; store.set(FR_SEEN_KEY, best); } }
   function shopNews() { if (hucha < BOX_COST) { seeShop(false); return false; } return !shopSeen && !boxComplete(); }
   function menuButton(b, label, icon, badge, coins) {
@@ -6406,16 +6443,12 @@
     ctx.fillStyle = g; roundRect(b.x, b.y, b.w, b.h, 18); ctx.fill();
     ctx.strokeStyle = "#3b2414"; ctx.lineWidth = 3; ctx.stroke();
     ctx.save(); ctx.translate(b.x + b.w / 2 - (coins != null ? 16 : 0), b.y + 32); icon(); ctx.restore();
-    text(label, b.x + b.w / 2, b.y + b.h - 13, fitSize(label, b.w < 100 ? 14 : 15, b.w - 14), "#3b2414");
+    text(label, b.x + b.w / 2, b.y + b.h - 13, fitSize(label, 15.5, b.w - 10), "#3b2414");
     if (coins != null) {
-      ctx.fillStyle = "rgba(40,24,12,0.7)"; roundRect(b.x + b.w - 50, b.y + 6, 44, 18, 9); ctx.fill();
-      text(String(coins), b.x + b.w - 28, b.y + 16, fitSize(String(coins), 13, 38), "#ffe7a3");
+      ctx.fillStyle = "rgba(40,24,12,0.7)"; roundRect(b.x + b.w - 51, b.y + 6, 46, 20, 10); ctx.fill();
+      text(String(coins), b.x + b.w - 28, b.y + 16.5, fitSize(String(coins), 14.5, 40), "#ffe7a3");
     }
-    if (badge) {
-      ctx.fillStyle = "#d63a32"; ctx.beginPath(); ctx.arc(b.x + b.w - 6, b.y + 4, 10, 0, Math.PI * 2); ctx.fill();
-      ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.stroke();
-      text(badge, b.x + b.w - 6, b.y + 5, 13, "#fff");
-    }
+    if (badge) aviso(b.x + b.w - 6, b.y + 4, badge);
   }
   // icono de retos: dos espadas cruzadas con «VS»
   function iconClose() {
@@ -6462,91 +6495,49 @@
   }
   const chevLeft = () => chevron(-1), chevRight = () => chevron(1);
 
-  // ---------- Tutorial de 3 pasos, la primera vez (16/11/2026) ----------
-  const TUT = [
-    ["TOCA PARA VOLAR", "Cada toque es un aleteo.", "Si no tocas, caes."],
-    ["COME EMPANADILLAS", "Cada una vale 3 puntos", "y va a tu hucha."],
-    ["ESQUIVA LAS COLUMNAS", "Pasa por el hueco.", "Si chocas, se acaba la partida."],
-  ];
-  const TUT_COL = { x: 0, gapY: 0, gap: 150, bob: 0, seed: 3 };
-  const TUT_BTN = { x: 0, y: 0, w: 200, h: 46 };
-  function drawTutorial() {
-    const cx = LW / 2, w = 330, h = 356, x = cx - w / 2, y = Math.max(92, LH * 0.47 - h / 2);
-    const T = TUT[tutStep], t = worldT, who = worn(selectedChar());
-    ctx.fillStyle = "rgba(10,14,30,0.45)";
-    ctx.fillRect(0, 0, LW, LH);
-    card(x, y, w, h);
-    text("CÓMO SE JUEGA · " + (tutStep + 1) + " DE 3", cx, y + 22, 15, "#8a5a2b");
-    // el dibujo de cada paso, en un recuadro de cielo
-    const ix = x + 20, iy = y + 40, iw = w - 40, ih = 156;
-    ctx.save();
-    roundRect(ix, iy, iw, ih, 16); ctx.clip();
-    const sky = ctx.createLinearGradient(0, iy, 0, iy + ih);
-    sky.addColorStop(0, "#7cc4ec"); sky.addColorStop(1, "#d9f0f5");
-    ctx.fillStyle = sky; ctx.fillRect(ix, iy, iw, ih);
-    if (tutStep === 0) {
-      // sube con cada toque y baja despacio
-      const ph = (t % 1.5) / 1.5, up = Math.sin(Math.min(1, ph * 1.5) * Math.PI) * 24;
-      drawChar(who, ix + iw * 0.34, iy + ih * 0.66 - up, 0, t * 9, 1.15, "");
-      const fx = ix + iw * 0.72, fy = iy + ih * 0.4, ring = Math.min(1, ph * 2.5);
-      ctx.strokeStyle = `rgba(255,255,255,${0.85 * (1 - ring)})`; ctx.lineWidth = 3;
-      ctx.beginPath(); ctx.arc(fx, fy, 10 + ring * 20, 0, Math.PI * 2); ctx.stroke();
-      ctx.fillStyle = "#fff"; ctx.strokeStyle = "#3b2414"; ctx.lineWidth = 2.5;
-      roundRect(fx - 6, fy - 4, 12, 30, 6); ctx.fill(); ctx.stroke();
-      roundRect(fx - 13, fy + 14, 26, 24, 10); ctx.fill(); ctx.stroke();
-    } else if (tutStep === 1) {
-      drawChar(who, ix + iw * 0.22, iy + ih * 0.66 + Math.sin(t * 2) * 4, 0, t * 9, 1.1, "");
-      for (let i = 0; i < 3; i++) drawFood(counterFood(), ix + iw * (0.5 + i * 0.17), iy + ih * 0.52 + Math.sin(t * 2 + i) * 3, 0, 0.85, true);
-      text("+3", ix + iw * 0.5, iy + ih * 0.24, 24, "#fff", "#5a2a06", 5);
-    } else {
-      // un tronco y una columna en pequeño, y el camino por el hueco
-      const k = 0.42, gt = groundTop();
-      ctx.save();
-      ctx.translate(ix + iw * 0.62, iy + ih); ctx.scale(k, k); ctx.translate(0, -gt);
-      TUT_COL.gapY = gt - (ih / k) / 2 - TUT_COL.gap / 2;
-      drawColumn(TUT_COL, 0);
-      ctx.restore();
-      ctx.strokeStyle = "rgba(255,255,255,0.9)"; ctx.lineWidth = 3; ctx.lineCap = "round";
-      ctx.setLineDash([2, 9]);
-      ctx.beginPath(); ctx.moveTo(ix + iw * 0.36, iy + ih * 0.5); ctx.lineTo(ix + iw * 0.95, iy + ih * 0.5); ctx.stroke();
-      ctx.setLineDash([]); ctx.lineCap = "butt";
-      drawChar(who, ix + iw * 0.22, iy + ih * 0.58 + Math.sin(t * 2) * 4, 0, t * 9, 1.0, "");
-    }
+  // las flechas de «si tocas, sube» y «si no, cae»
+  function flechaVuelo(x, y, arriba, a) {
+    if (a < 0.03) return;
+    ctx.save(); ctx.globalAlpha = Math.min(1, a); ctx.translate(x, y); ctx.scale(0.78, arriba ? 0.78 : -0.78); ctx.lineJoin = "round";
+    ctx.beginPath(); ctx.moveTo(0, -24); ctx.lineTo(18, -3); ctx.lineTo(7, -3); ctx.lineTo(7, 20); ctx.lineTo(-7, 20); ctx.lineTo(-7, -3); ctx.lineTo(-18, -3); ctx.closePath();
+    ctx.strokeStyle = "#fff"; ctx.lineWidth = 7; ctx.stroke();
+    ctx.strokeStyle = "#3b2414"; ctx.lineWidth = 2.5; ctx.fillStyle = arriba ? "#37c25b" : "#ff5a4a"; ctx.fill(); ctx.stroke();
     ctx.restore();
-    ctx.strokeStyle = "#3b2414"; ctx.lineWidth = 2.5;
-    roundRect(ix, iy, iw, ih, 16); ctx.stroke();
-    text(T[0], cx, y + 222, 25, "#f08a24", "#5a2a06", 5);
-    text(T[1], cx, y + 252, 17, "#3b2414");
-    text(T[2], cx, y + 274, 17, "#3b2414");
-    TUT_BTN.x = cx - 100; TUT_BTN.y = y + h - 62;
-    button(TUT_BTN, tutStep < 2 ? "SIGUIENTE" : "¡A JUGAR!", true, 22);
   }
-
-  function drawTapHint(x, y) {
-    const t = (worldT % 1.2) / 1.2;
-    ctx.strokeStyle = `rgba(255,255,255,${0.8 * (1 - t)})`;
-    ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.arc(x, y, 10 + t * 22, 0, Math.PI * 2); ctx.stroke();
-    ctx.fillStyle = "#fff"; ctx.strokeStyle = "#3b2414"; ctx.lineWidth = 2.5;
-    roundRect(x - 6, y - 4, 12, 30, 6); ctx.fill(); ctx.stroke();
-    roundRect(x - 13, y + 14, 26, 24, 10); ctx.fill(); ctx.stroke();
+  // el dedo que toca y el personaje que da un saltito a la vez: así se entiende sin leer
+  function dedoQueToca(grande) {
+    const f = dedoF(), sube = f < 0.36 ? 1 - Math.abs(f - 0.18) / 0.18 : 0, baja = f > 0.4 && f < 0.86 ? 1 - Math.abs(f - 0.63) / 0.23 : 0;
+    flechaVuelo(player.x + 46, player.y - 16, true, sube * 1.6);
+    if (grande) flechaVuelo(player.x + 46, player.y + 2, false, baja * 1.6);
+    mano(LW / 2 + 52, player.y - 6, grande ? 1.2 : 0.95, f);
   }
   function drawReady() {
-    if (tutStep >= 0) { drawTutorial(); return; }
-    lowered(drawScoreHud);
-    const ry = Math.max(LH * 0.22, 180 + topPad);
-    text("¡PREPÁRATE!", LW / 2, ry, 46, "#ffd23f", "#5a2a06", 10);
-    // en una pantalla corta la frase caería encima del personaje: va debajo de la comida
-    text("Toca la pantalla para volar", LW / 2, ry + 58 > LH * 0.42 - 45 ? LH * 0.62 + 88 : ry + 43, 20, "#fff", "#3b2414", 5);
-    // aviso de toque: dedo con ondas suaves
-    drawTapHint(LW / 2 + 70, LH * 0.46);
-    drawFood(counterFood(), LW / 2 + 70, LH * 0.62, worldT * 3, 1, true);
-    text("= +3", LW / 2 + 70, LH * 0.62 + 36, 18, "#fff", "#3b2414", 5);
-    const sp = selectedChar().special;
+    const nuevo = best < 15; // hasta que se le dé bien, con todas las letras
+    const ry = Math.max(LH * 0.17, 104 + topPad);
+    if (level) {
+      // la historia: capítulo, nombre del nivel y qué hay que hacer
+      const W = WORLDS[level.w], g = goalTexts(level);
+      pildora("Capítulo " + (level.w + 1) + " · " + W.name, LW / 2, ry - 44, 16);
+      text(W.niveles[level.n], LW / 2, ry, fitSize(W.niveles[level.n], 40, 370), "#ffd23f", "#3b2414", 10);
+      const cy = LH * 0.6;
+      card(LW / 2 - 158, cy, 316, 122);
+      text("Consigue las tres estrellas", LW / 2, cy + 20, 15.5, "#764a20");
+      g.forEach((t, i) => { drawStar(LW / 2 - 134, cy + 46 + i * 28, 10, levelDid(level.w, level.n, i + 1) ? "#ffd23f" : "#e6d8bd"); text(t, LW / 2 - 116, cy + 47 + i * 28, fitSize(t, 16, 264), "#3b2414", null, 0, "left"); });
+      pildora("Toca para volar", LW / 2, ry + 40, 18);
+      dedoQueToca(false);
+      return;
+    }
+    text(nuevo ? "¡TOCA PARA VOLAR!" : "¡PREPÁRATE!", LW / 2, ry, nuevo ? 39 : 44, "#ffd23f", "#3b2414", 10);
+    pildora(nuevo ? "Si no tocas, se cae" : "Toca para empezar", LW / 2, ry + 44, 19);
+    dedoQueToca(nuevo);
+    // lo que vale la comida, en una sola línea
+    const sp = selectedChar().special, y = LH * 0.64, w = sp ? 292 : 150;
+    ctx.fillStyle = "rgba(40,24,12,0.72)"; roundRect(LW / 2 - w / 2, y - 23, w, 46, 23); ctx.fill();
+    const x1 = sp ? LW / 2 - 116 : LW / 2 - 40;
+    drawFood(counterFood(), x1, y, 0, 0.82, false); text("+3", x1 + 46, y + 1, 24, "#fff");
     if (sp) {
-      drawFood(sp, LW / 2 - 70, LH * 0.62, worldT * 3, 0.9, true);
-      text("= +5", LW / 2 - 70, LH * 0.62 + 36, 18, "#fff", "#3b2414", 5);
-      text("cada " + specialEvery(selectedChar()), LW / 2 - 70, LH * 0.62 + 56, 14, "#ffe7a3", "#3b2414", 4);
+      ctx.fillStyle = "rgba(255,255,255,0.3)"; ctx.fillRect(LW / 2 - 40, y - 14, 1.5, 28);
+      drawFood(sp, LW / 2 - 10, y, 0, 0.72, false); text("+5", LW / 2 + 34, y + 1, 24, "#ffd23f"); text("cada " + specialEvery(selectedChar()), LW / 2 + 94, y + 1, 16.5, "#fff");
     }
   }
 
@@ -6591,8 +6582,8 @@
       ctx.strokeStyle = "#cdbb9c"; ctx.lineWidth = 3;
       ctx.beginPath(); ctx.arc(0, 0, 36, 0, Math.PI * 2); ctx.stroke();
       ctx.setLineDash([]);
-      text("Llega", 0, -7, 14, "#78633e");
-      text("a 10", 0, 11, 14, "#78633e");
+      text("Llega", 0, -8, 15.5, "#6b5228");
+      text("a 10", 0, 11, 15.5, "#6b5228");
       ctx.restore();
       return;
     }
@@ -6624,27 +6615,37 @@
     ctx.fillStyle = "rgba(40,24,12,0.55)"; roundRect(x0 - 6, y0 - 8, w + 12, 26, 13); ctx.fill();
     ctx.fillStyle = "rgba(255,255,255,0.25)"; roundRect(x0, y0, w, 10, 5); ctx.fill();
     ctx.fillStyle = "#ffd23f"; if (f > 0) { roundRect(x0, y0, Math.max(10, w * f), 10, 5); ctx.fill(); }
-    text((L.w + 1) + "-" + (L.n + 1), x0 - 22, y0 + 6, 14, "#fff", "#3b2414", 3);
-    text("META", x0 + w + 26, y0 + 6, 13, "#fff", "#3b2414", 3);
-    if (L.boss && state === STATE.PLAY) drawGull(LW - 62, lerp(LH * 0.3, LH * 0.42, 0.5 + Math.sin(worldT * 0.9) * 0.5), worldT);
+    text((L.w + 1) + "-" + (L.n + 1), x0 - 24, y0 + 6, 15.5, "#fff", "#3b2414", 4);
+    text("Meta", x0 + w + 28, y0 + 6, 15.5, "#fff", "#3b2414", 4);
+    if (L.boss && state === STATE.PLAY) drawGull(LW - 62, lerp(LH * 0.3, LH * 0.42, 0.5 + Math.sin(worldT * 0.9) * 0.5), 1, worldT || 0.01, true);
   }
-  // la gaviota glotona con la bandeja (solo en el último nivel de cada mundo)
-  function drawGull(x, y, t) {
-    ctx.save(); ctx.translate(x, y);
-    const fl = Math.sin(t * 9) * 0.5;
+  // la gaviota. t: el reloj de sus alas (0: posada, con las alas recogidas); carga: lleva la bandeja; dir: -1 mira a la izquierda
+  function drawGull(x, y, s, t, carga, dir) {
+    ctx.save(); ctx.translate(x, y); ctx.scale((dir || 1) * s, s);
+    const posada = !t, fl = posada ? 0 : Math.sin(t * 9) * 0.5;
     ctx.strokeStyle = OL; ctx.lineWidth = 2; ctx.lineJoin = "round";
-    ctx.fillStyle = "#cfd6de";
-    ctx.beginPath(); ctx.moveTo(-4, -4); ctx.quadraticCurveTo(-14, -18 - fl * 14, -26, -12 - fl * 16); ctx.quadraticCurveTo(-16, -6, -4, 0); ctx.closePath(); ctx.fill(); ctx.stroke();
+    if (posada) {
+      ctx.strokeStyle = "#e08a1c"; ctx.lineWidth = 2.4; ctx.lineCap = "round";
+      for (const px of [-2, 4]) { ctx.beginPath(); ctx.moveTo(px, 7); ctx.lineTo(px, 17); ctx.lineTo(px + 5, 17.5); ctx.stroke(); }
+      ctx.lineCap = "butt"; ctx.strokeStyle = OL; ctx.lineWidth = 2;
+    } else {
+      ctx.fillStyle = "#cfd6de";
+      ctx.beginPath(); ctx.moveTo(-4, -4); ctx.quadraticCurveTo(-14, -18 - fl * 14, -26, -12 - fl * 16); ctx.quadraticCurveTo(-16, -6, -4, 0); ctx.closePath(); ctx.fill(); ctx.stroke();
+    }
+    ctx.fillStyle = "#dfe4ea"; ctx.beginPath(); ctx.moveTo(-10, -4); ctx.lineTo(-23, -3); ctx.lineTo(-20, 3); ctx.lineTo(-10, 5); ctx.closePath(); ctx.fill(); ctx.stroke(); // cola
     ctx.fillStyle = "#ffffff"; ctx.beginPath(); ctx.ellipse(0, 0, 14, 9, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
     ctx.beginPath(); ctx.arc(10, -7, 7, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = "#f5a623"; ctx.beginPath(); ctx.moveTo(15, -8); ctx.lineTo(24, -5); ctx.lineTo(15, -4); ctx.closePath(); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = OL; ctx.beginPath(); ctx.arc(12, -9, 1.4, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#f5a623"; ctx.beginPath(); ctx.moveTo(15, -9.5); ctx.quadraticCurveTo(22, -9, 25, -4); ctx.lineTo(15, -4); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = OL; ctx.beginPath(); ctx.arc(12, -9, 1.5, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(12.5, -9.6, 0.5, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = "#cfd6de";
-    ctx.beginPath(); ctx.moveTo(-2, -4); ctx.quadraticCurveTo(4, -20 + fl * 12, -8, -24 + fl * 14); ctx.quadraticCurveTo(-6, -10, -2, 0); ctx.closePath(); ctx.fill(); ctx.stroke();
-    // la bandeja con comida colgando del pico
-    ctx.strokeStyle = "#8a6038"; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(20, -5); ctx.lineTo(16, 12); ctx.stroke();
-    ctx.fillStyle = "#c9ced6"; ctx.strokeStyle = OL; ctx.lineWidth = 1.5; roundRect(4, 12, 26, 5, 2); ctx.fill(); ctx.stroke();
-    drawEmpanada(12, 9, 0, 0.3, false); drawEmpanada(22, 9, 0, 0.3, false);
+    if (posada) { ctx.beginPath(); ctx.moveTo(4, -4); ctx.quadraticCurveTo(-4, -8, -17, 0); ctx.quadraticCurveTo(-6, 7, 4, 3); ctx.closePath(); ctx.fill(); ctx.stroke(); }
+    else { ctx.beginPath(); ctx.moveTo(-2, -4); ctx.quadraticCurveTo(4, -20 + fl * 12, -8, -24 + fl * 14); ctx.quadraticCurveTo(-6, -10, -2, 0); ctx.closePath(); ctx.fill(); ctx.stroke(); }
+    if (carga) { // la bandeja con comida colgando del pico
+      ctx.strokeStyle = "#8a6038"; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(20, -5); ctx.lineTo(16, 12); ctx.stroke();
+      ctx.fillStyle = "#c9ced6"; ctx.strokeStyle = OL; ctx.lineWidth = 1.5; roundRect(4, 12, 26, 5, 2); ctx.fill(); ctx.stroke();
+      drawEmpanada(12, 9, 0, 0.3, false); drawEmpanada(22, 9, 0, 0.3, false);
+    }
     ctx.restore();
   }
   // fin de un nivel de la historia: estrellas, objetivos y premio
@@ -6652,10 +6653,10 @@
     const u = ui(), t = stateT, R = levelResult, L = R.L;
     const slide = (1 - easeOut(t / 0.45)) * (LH * 0.6);
     ctx.save(); ctx.translate(0, slide);
-    text(R.win ? (L.boss ? "¡BANDEJA RECUPERADA!" : "¡NIVEL SUPERADO!") : R.hasta >= L.len / 2 ? "¡CASI LO TIENES!" : "¡OTRA VEZ!", LW / 2, u.overCard.y - 42, R.win && L.boss ? 28 : 34, "#ffd23f", "#5a2a06", 9);
+    text(R.win ? (L.boss ? "¡PLATO RECUPERADO!" : "¡NIVEL SUPERADO!") : R.hasta >= L.len / 2 ? "¡CASI LO TIENES!" : "¡OTRA VEZ!", LW / 2, u.overCard.y - 42, R.win && L.boss ? 28 : 34, "#ffd23f", "#5a2a06", 9);
     const c = u.overCard;
     card(c.x, c.y, c.w, c.h);
-    text(WORLDS[L.w].name.toUpperCase() + " · NIVEL " + (L.n + 1), LW / 2, c.y + 26, 16, "#8a5a2b");
+    text((L.n + 1) + ". " + WORLDS[L.w].niveles[L.n], LW / 2, c.y + 26, 17, "#764a20");
     for (let i = 0; i < 3; i++) {
       const on = i < R.stars, a = clamp((t - 0.4 - i * 0.25) / 0.25, 0, 1);
       ctx.save(); ctx.translate(LW / 2 + (i - 1) * 62, c.y + 70 - (i === 1 ? 8 : 0)); ctx.scale(0.6 + 0.4 * easeOut(on ? a : 1), 0.6 + 0.4 * easeOut(on ? a : 1));
@@ -6666,7 +6667,7 @@
     R.goals.forEach((g, i) => {
       const y = c.y + 124 + i * 28;
       text(ok[i] ? "✓" : "✗", c.x + 26, y, 18, ok[i] ? (R.win ? "#1f7d36" : "#78633e") : "#c0392b"); // sin llegar a la meta, conseguido pero apagado
-      text(g, c.x + 44, y, 15, "#3b2414", null, 0, "left");
+      text(g, c.x + 44, y, fitSize(g, 16, c.w - 58), "#3b2414", null, 0, "left");
     });
     if (!R.win) { const m = "Llegaste a " + R.hasta + " de " + L.len + (R.foodOk || R.specOk ? ". ¡Acaba y te cuenta!" : ""); text(m, LW / 2, c.y + c.h - 16, fitSize(m, 16, c.w - 30), "#8a4a00"); }
     if (R.reward) text("+" + R.reward + " panets en tu hucha", LW / 2, c.y + c.h - 16, 16, "#b45309");
@@ -6696,15 +6697,15 @@
     const c = u.overCard;
     card(c.x, c.y, c.w, c.h);
     const m = MEDALS.find((md) => score >= md.min);
-    text("MEDALLA", c.x + 70, c.y + 30, 15, "#8a5a2b");
+    text("Medalla", c.x + 70, c.y + 30, 16.5, "#764a20");
     drawMedal(c.x + 70, c.y + 96, m, clamp((t - 0.5) / 0.35, 0, 1));
-    if (m) text(m.name, c.x + 70, c.y + 164, 16, "#8a5a2b");
+    if (m) text(niceName(m.name), c.x + 70, c.y + 164, 17, "#764a20");
     if (m && t > 0.5 && !medalPlayed) { medalPlayed = true; snd.medal(); }
 
     const shown = Math.round(score * clamp((t - 0.3) / 0.6, 0, 1));
-    text("PUNTOS", c.x + 228, c.y + 30, 15, "#8a5a2b");
+    text("Puntos", c.x + 228, c.y + 30, 16.5, "#764a20");
     text(String(shown), c.x + 228, c.y + 66, 44, "#3b2414");
-    text("MEJOR", c.x + 228, c.y + 108, 15, "#8a5a2b");
+    text("Tu récord", c.x + 228, c.y + 108, 16.5, "#764a20");
     text(String(best), c.x + 228, c.y + 140, 32, "#3b2414");
     if (newBest && t > 0.9) {
       ctx.save();
@@ -6719,8 +6720,8 @@
     ctx.fillStyle = "#f3e6cf";
     roundRect(c.x + 20, c.y + 186, c.w - 40, 38, 14); ctx.fill();
     drawFood(counterFood(), c.x + 52, c.y + 202, 0, 0.75);
-    const food = "Comida: " + eaten + (runFly ? "  ·  vuelo: +" + runFly : "") + "  ·  hucha " + hucha;
-    text(food, c.x + 74, c.y + 206, fitSize(food, 18, 216), "#3b2414", null, 0, "left");
+    const gana = runEarned + runFly, food = "+" + gana + (gana === 1 ? " panet" : " panets") + "  ·  Tienes " + hucha;
+    text(food, c.x + 78, c.y + 206, fitSize(food, 18.5, 212), "#3b2414", null, 0, "left");
 
     const ready = worldT >= pressLockUntil;
     ctx.globalAlpha = ready ? 1 : 0.6;
@@ -6732,8 +6733,8 @@
     let my = u.again.y + (runMode !== "turnos" ? 146 : 90);
     ctx.globalAlpha = clamp((t - 1) / 0.4, 0, 1);
     for (const m of overMsgs) {
-      const fs = fitSize(m.txt, 16, LW - (m.face ? 90 : 46));
-      ctx.font = fs + "px " + FONT;
+      const fs = fitSize(m.txt, 16.5, LW - (m.face ? 90 : 46));
+      ctx.font = fontOf(fs);
       const w = Math.min(LW - 16, ctx.measureText(m.txt).width + (m.face ? 74 : 30)), hh = m.bar != null ? 42 : m.face ? 44 : 28;
       if (my + hh - 14 > LH - 8) break; // lo que no cabe en una pantalla corta, no se pinta a medias
       ctx.fillStyle = "rgba(40,24,12,0.6)";
@@ -6845,7 +6846,7 @@
 
   // ---------- Bucle de dibujo ----------
   function render() {
-    const inRun = state === STATE.PLAY || state === STATE.DYING || state === STATE.OVER || state === STATE.NAME || state === STATE.PAUSE || state === STATE.COUNT || state === STATE.SEGUIR;
+    const inRun = state === STATE.PLAY || state === STATE.DYING || state === STATE.OVER || state === STATE.NAME || state === STATE.PAUSE || state === STATE.COUNT || escena || state === STATE.SEGUIR;
     const pal = palette(inRun ? skyHour : START_SKY);
     prepareWipe(pal);
     drawSky(pal);
@@ -6867,7 +6868,7 @@
     }
     drawGround(pal);
     drawPillarShadows(pal);
-    if (state !== STATE.START) drawPlayerShadow();
+    if (state !== STATE.START && !escena) drawPlayerShadow();
     drawGoldenHour(pal);
 
     for (const pt of particles) {
@@ -6889,11 +6890,11 @@
 
     drawTrail();
     drawGhost();
-    if (state !== STATE.START) {
+    if (state !== STATE.START && !escena) {
       const dead = state === STATE.DYING || state === STATE.OVER || state === STATE.NAME || state === STATE.SEGUIR;
       // con el mini se encoge alrededor del centro del cuerpo
-      const k = miniK, cy = player.y - 5;
-      if (girlfriend && selectedChar().id === "maykel") {
+      const k = miniK, cy = player.y - 5 - brinco;
+      if (girlfriend && selectedChar().special === "novia") {
         drawHuman(girlfriend, player.x - 33 * k, cy + (7 + Math.sin(worldT * 2.2) * 1.5) * k, player.rot, player.flap + 0.6, PLAYER_SCALE * 0.92 * k, dead ? "dead" : "");
       }
       drawChar(worn(selectedChar()), player.x, cy + 5 * k, player.rot, player.flap, PLAYER_SCALE * k, dead ? "dead" : "");
@@ -6908,7 +6909,9 @@
 
     if (state === STATE.START) drawStart();
     else if (state === STATE.READY) { if (raceOn()) drawRaceReady(); else drawReady(); }
-    else if (state === STATE.PLAY || state === STATE.DYING) { if (raceOn()) lowered(drawRaceHud); else { lowered(drawScoreHud); lowered(drawPowerHud); } lowered(drawPlaceBanner); if (level) lowered(drawLevelHud); }
+    else if (state === STATE.TUTO) tutorial.pinta();
+    else if (state === STATE.CUENTO) cuento.pinta();
+    else if (state === STATE.PLAY || state === STATE.DYING) { if (raceOn()) lowered(drawRaceHud); else { lowered(drawScoreHud); lowered(drawPowerHud); } lowered(drawPlaceBanner); if (level) lowered(drawLevelHud); ayudaDedo(); }
     else if (state === STATE.OVER) drawOver();
     else if (state === STATE.PAUSE) { lowered(drawScoreHud); drawPause(); }
     else if (state === STATE.COUNT) { lowered(drawScoreHud); lowered(drawPowerHud); drawCount(); }
@@ -6927,9 +6930,12 @@
     }
     const u = ui();
     if (state === STATE.PLAY) { if (raceOn()) roundIcon(Object.assign({}, u.pause, { r: 15 }), iconClose); else drawPauseButton(u.pause); }
+    const nv = state === STATE.START && novato();
     if (state === STATE.START && fontReady) {
       roundIcon(u.gear, iconGear); roundIcon(u.cuenta, iconCuenta);
-      if (MUNDO) {
+      pie(u.gear, "Ajustes"); pie(u.cuenta, "Cuenta");
+      if (MUNDO && !nv) {
+        pie(u.pass, "Pasaporte");
         roundIcon(u.pass, iconPassport);
         if (pass.nuevos) { // sellos nuevos que aún no has mirado
           ctx.fillStyle = "#d63a32"; ctx.beginPath(); ctx.arc(u.pass.x + 16, u.pass.y - 15, 9, 0, Math.PI * 2); ctx.fill();
@@ -6938,8 +6944,8 @@
         }
       }
     }
-    if ((state === STATE.START && fontReady) || (state === STATE.OVER && !raceOn())) {
-      roundIcon(u.rank, iconTrophy);
+    if ((state === STATE.START && fontReady && !nv) || (state === STATE.OVER && !raceOn())) {
+      roundIcon(u.rank, iconTrophy); pie(u.rank, "Ranking");
       const sem = window.ElsPanetsSemana ? window.ElsPanetsSemana.aviso() : 0; // premio de la semana o alguien que quiere competir
       if (sem) {
         ctx.fillStyle = "#d63a32"; ctx.beginPath(); ctx.arc(u.rank.x + 16, u.rank.y - 15, 9, 0, Math.PI * 2); ctx.fill();
@@ -6948,7 +6954,7 @@
       }
       // misiones y logros, con un aviso rojo si hay algo que cobrar
       const pend = state === STATE.OVER && window.ElsPanetsProgreso ? window.ElsPanetsProgreso.pending() : 0;
-      if (state === STATE.OVER) roundIcon(u.misiones, iconMissions);
+      if (state === STATE.OVER) { roundIcon(u.misiones, iconMissions); pie(u.misiones, "Misiones"); }
       if (pend) {
         ctx.fillStyle = "#d63a32"; ctx.beginPath(); ctx.arc(u.misiones.x + 16, u.misiones.y - 15, 9, 0, Math.PI * 2); ctx.fill();
         ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.stroke();
@@ -6956,6 +6962,8 @@
       }
     }
   }
+  // el nombre de un icono, debajo
+  function pie(b, t) { text(t, b.x, b.y + b.r + 10, 12.5, "#fff", "#3b2414", 4); }
   // icono de misiones: hoja con dos casillas marcadas
   function iconMissions() {
     ctx.fillStyle = "#fffaf0"; ctx.strokeStyle = OL; ctx.lineWidth = 2;
@@ -7105,9 +7113,8 @@
     const P = placeDef(placeTo), sea = worldOn() && P.sea && placeFrom !== placeTo;
     // 05/12/2026: si es la primera vez que llegas, el pasaporte se lleva el sello (en dorado)
     const s = stampBanner ? "¡Sello nuevo! · " + P.name + " · +" + STAMP_PANETS : (sea ? "Rumbo a " : "") + P.name + (P.city ? " · " + P.city : "");
-    ctx.font = "14px " + FONT;
-    const fs = Math.min(14, (14 * 340) / Math.max(1, ctx.measureText(s).width));
-    ctx.font = fs + "px " + FONT;
+    const fs = fitSize(s, 15, 340);
+    ctx.font = fontOf(fs);
     const w = ctx.measureText(s).width + 22;
     ctx.fillStyle = "rgba(40,24,12,0.75)";
     roundRect(LW / 2 - w / 2, y - 11, w, 22, 11); ctx.fill();
@@ -7195,7 +7202,7 @@
     // al principio la foto se «revela»: sale de un blanco que se aclara
     const dev = 1 - clamp(t / 0.5, 0, 1);
     if (dev > 0) { ctx.fillStyle = `rgba(255,253,247,${dev * 0.85})`; ctx.fillRect(-iw / 2, -H / 2 + pad, iw, iw); }
-    if (W > 90) text("MJ · " + photoStamp, 0, H / 2 - foot / 2 - pad * 0.2, W * 0.075, "#7a5a3a");
+    if (W > 90) text((selectedChar().name ? niceName(selectedChar().name) + " · " : "") + photoStamp, 0, H / 2 - foot / 2 - pad * 0.2, W * 0.075, "#7a5a3a");
     ctx.restore();
   }
 
@@ -7337,7 +7344,8 @@
     acc += Math.min(dt, 0.25) * slow;
     let n = 0;
     while (acc >= STEP && n < 40) { update(STEP); acc -= STEP; n++; }
-    skyHour += (hourFor(eaten) - skyHour) * Math.min(1, dt * 1.2);
+    if (escena) skyHour = cuento.hora(); else skyHour += (hourFor(eaten) - skyHour) * Math.min(1, dt * 1.2);
+    if (state !== STATE.READY) brinco *= Math.max(0, 1 - dt * 7);
     if (n === 40) acc = 0;
     if (SHEET) drawSheet(); else render();
   }
@@ -7381,15 +7389,39 @@
     else if (extra === "collar") look.necklace = "#d9b45a";
     else if (extra !== "no") look.hat = HAT(extra, HAT_COLORS[extra] || (extra === "sombrero" ? "#e9c46a" : extra === "beret" ? "#2a2a2e" : color));
   }
+  // ---------- Los objetos y detalles de los personajes de antes, ahora para cualquiera (24/12/2026) ----------
+  // Cada objeto sale cada 15 bocados y vale +5. Se consigue con el récord o acabando su capítulo de la historia.
+  // (Las listas de siempre solo crecen por el final: los personajes ya creados no cambian.)
+  CREATOR.piel = CREATOR.piel.concat([["#a8704c", "#8a5636"], ["#e8b48e", "#cc936a"], ["#c4c4c4", "#a6a6a6"]]);
+  CREATOR.peinadoChico = CREATOR.peinadoChico.concat([["longWavy", "Melena"], ["ponytail", "Coleta"], ["bun", "Moño"]]);
+  CREATOR.peinadoChica = CREATOR.peinadoChica.concat([["shortWavy", "Corto"], ["dreads", "Rastas"], ["buzz", "Rapado"]]);
+  CREATOR.pelo = CREATOR.pelo.concat([["#3a2a22", "#22170f"], ["#6a4329", "#3f2617"], ["#c4a06a", "#6e5236"]]);
+  CREATOR.color = CREATOR.color.concat(["#c8102e", "#f29bb8", "#3f6b55", "#8e8e8e", "#27407a"]);
+  CREATOR.pantalon = CREATOR.pantalon.concat(["#ffffff", "#707070"]);
+  CREATOR.boca = [["", "Normal"], ["teeth", "Sonrisa grande"], ["soft", "Sonrisa suave"], ["neutral", "Serio"]];
+  CREATOR.cara = [["no", "Nada"], ["pecas", "Pecas"], ["raices", "Raíces oscuras"], ["las2", "Pecas y raíces"]];
+  CREATOR.zapatos = [["#f4f4f4", "#d0d0d0"], ["#202126", "#e5e5e5"], ["#5d3d27", "#3a2617"], ["#c9a27a", "#8a6a4a"], ["#e63946", "#8a1f28"], ["#2f6fb5", "#1d4a7c"], ["#5c5c5c", "#4a4a4a"]];
+  CREATOR.gafas = [["no", "Sin gafas"], ["sol", "De sol"]];
+  CREATOR.cuello = [["no", "Nada"], ["#d9b45a", "Dorado"], ["#e6e9ee", "Plateado"], ["#d63a32", "Rojo"], ["#2f6fd6", "Azul"]];
+  CREATOR.muneca = [["no", "Nada"], ["#e8e8e8", "Reloj claro"], ["#222222", "Reloj negro"], ["#8a5a34", "Pulsera"]];
+  CREATOR.acomp = [["no", "Nadie"], ["0", "Un bebé"], ["2", "Un niño"]];
+  CREATOR.objeto = [["no", "Ninguno"]].concat(OBJETOS.map((o) => [o.id, o.name]));
+  // lo que hace falta para cada objeto; null si ya lo tienes
+  CREATOR.objLock = (i) => { const o = OBJETOS[i - 1]; return !o || objOpen(o) ? null : { pts: o.pts, cap: o.w >= 0 ? o.w + 1 : 0 }; };
   // de lo elegido (un índice por opción) al dibujo del personaje
   function buildLook(sel) {
     const chica = sel.sexo === 1, at = (a, i) => a[Math.max(0, Math.min(a.length - 1, i | 0))];
     if ((sel.tipo | 0) > 0) {
       const key = SPECIES_KEYS[Math.min(SPECIES_KEYS.length, sel.tipo | 0) - 1], S = SPECIES[key];
-      const [body, belly, , coat] = at(S.colors, sel.pelaje);
-      const look = { kind: "critter", species: key, body, belly, flag: at(CREATOR.bandera, sel.bandera)[0] };
+      const [body, belly, , coat, , lomo] = at(S.colors, sel.pelaje);
+      const look = { kind: S.dog ? "dog" : "critter", species: key, body, belly, flag: at(CREATOR.bandera, sel.bandera)[0] };
       if (coat) look.coat = coat;
+      if (S.dog) look.fur = [body, belly, lomo];
       applyExtra(look, at(CREATOR.extra, sel.extra)[0], "#e63946");
+      if (look.necklace && S.dog) look.collar = look.necklace;
+      if (sel.cuello > 0) look.collar = at(CREATOR.cuello, sel.cuello)[0];
+      if (sel.gafas > 0) look.glasses = true;
+      if (sel.objeto > 0) look.special = at(CREATOR.objeto, sel.objeto)[0];
       return look;
     }
     const [skin, skinD] = at(CREATOR.piel, sel.piel), [hair, hairD] = at(CREATOR.pelo, sel.pelo);
@@ -7402,11 +7434,20 @@
       lips: chica ? "#c9776d" : "#b0705c", smile: chica ? "teeth" : "closed",
       brow: { color: darken(hair, 0.3), w: chica ? 1.6 : 2.2, y: 4.4, arch: chica ? 1.4 : 0.7 },
       top: at(CREATOR.ropa, sel.ropa)[0], topColor: color, noLogo: true,
-      legs: at(CREATOR.pantalon, sel.pantalon), shoes: "#f4f4f4", shoeSole: "#d0d0d0", scrunchie: color,
+      legs: at(CREATOR.pantalon, sel.pantalon), shoes: at(CREATOR.zapatos, sel.zapatos)[0], shoeSole: at(CREATOR.zapatos, sel.zapatos)[1], scrunchie: color,
       flag: at(CREATOR.bandera, sel.bandera)[0],
     };
     if (!chica && barba !== "no") look.beard = { color: darken(hair, 0.1), alpha: barba === "larga" ? 0.95 : 0.8, top: barba === "larga" ? 3.5 : 5 };
     applyExtra(look, extra, color);
+    if (sel.boca > 0) look.smile = at(CREATOR.boca, sel.boca)[0];
+    const cara = at(CREATOR.cara, sel.cara)[0];
+    if (cara === "pecas" || cara === "las2") look.freckles = true;
+    if (cara === "raices" || cara === "las2") look.roots = darken(hair, 0.42);
+    if (sel.gafas > 0) look.glasses = true;
+    if (sel.cuello > 0) look.necklace = at(CREATOR.cuello, sel.cuello)[0];
+    if (sel.muneca > 0) look[sel.muneca === 3 ? "band" : "watch"] = at(CREATOR.muneca, sel.muneca)[0];
+    if (sel.acomp > 0) { look.baby = true; look.babyAge = Number(at(CREATOR.acomp, sel.acomp)[0]); }
+    if (sel.objeto > 0) look.special = at(CREATOR.objeto, sel.objeto)[0];
     return look;
   }
   // pinta un personaje (look) en un canvas cualquiera
@@ -7421,6 +7462,8 @@
     const def = Object.assign({}, CUSTOM_BASE, look || {});
     try {
       if (def.kind === "critter") drawCritter(def, 60, h * 0.61, 0, worldT * 6, 1.65, "");
+      else if (def.kind === "dog") drawDog(58, h * 0.6, 0, worldT * 6, 1.55, "", def);
+      else if (def.baby) drawChar(def, 48, h * 0.72, 0, worldT * 6, 1.05, "");
       else drawChar(def, 57, h * 0.66, 0, worldT * 6, 1.3, "");
     }
     finally { ctx = keep; }
@@ -7457,8 +7500,7 @@
       try { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, cv.width, cv.height); const z = cv.width / 40; ctx.scale(z, z); drawPower(k, 20, 20, 1, false); }
       finally { ctx = keep; }
     },
-    unlockedChars: () => CHARACTERS.filter((c, i) => !c.custom && !c.premium && charUnlocked(i)).length,
-    totalChars: () => CHARACTERS.filter((c) => !c.custom && !c.premium).length,
+    objetos: () => OBJETOS.map((o) => Object.assign({ open: objOpen(o) }, o)),
     // zona Premium (23/11/2026)
     famosos: () => FAMOSOS.map((f) => ({ id: f.id, name: f.name, rar: f.rar, price: f.price, story: f.story, own: !!famOwned[f.id], i: CHARACTERS.indexOf(f) })),
     FAM_RARITY: (window.ElsPanetsFamosos && window.ElsPanetsFamosos.RARITY) || [],
@@ -7475,37 +7517,44 @@
     raceDone: (pos, n) => emit("carreraPuesto", { pos, n }),
     raceLeave: () => { if (runMode === "carrera") goHome(); },
     // tu aspecto, para que los demás te vean igual: personaje y ropa, o los números del que te has creado
-    raceMe: () => { const c = selectedChar(), q = c.custom && customChar && customChar.look && customChar.look._sel; return { c: c.custom ? "propio" : c.id + ":" + (outfitIndex(c) || 0), sel: q ? ["tipo", "sexo", "piel", "peinado", "pelo", "ojos", "barba", "ropa", "color", "pantalon", "pelaje", "extra", "bandera"].map((k) => q[k] | 0).join(".") : "" }; },
+    raceMe: () => { const c = selectedChar(), q = c.custom && customChar && customChar.look && customChar.look._sel; return { c: c.custom ? "propio" : c.id + ":" + (outfitIndex(c) || 0), sel: q ? SEL_KEYS.map((k) => q[k] | 0).join(".") : "" }; },
     drawRacerTo: (cv, r) => { const S = r.me ? raceMe() : { look: raceLook(r), spr: [] }, im = raceSprite(S, 1), k = cv.getContext("2d"), z = cv.width * 1.3; k.clearRect(0, 0, cv.width, cv.height); k.drawImage(im, (cv.width - z) / 2, (cv.height - z) / 2 - z * 0.02, z, z); },
     goHome: () => { if (state === STATE.OVER || state === STATE.START) goHome(); },
     // historia (17/11/2026)
-    STORY_INTRO, WORLDS, LEVELS_PER_WORLD,
+    WORLDS, LEVELS_PER_WORLD,
+    // ver otra vez una o varias escenas del cuento; al acabar, «fin»
+    verCuento: (ids, fin) => {
+      if (!cuento || (state !== STATE.START && state !== STATE.OVER)) return false;
+      const cola = [].concat(ids); goHome();
+      const sig = () => { if (cola.length) verEscena(cola.shift(), sig); else { goHome(); if (fin) fin(); } };
+      sig(); return true;
+    },
+    vecino: (id) => (cuento && cuento.VECINOS[id] ? cuento.VECINOS[id] : null),
     story: () => story, levelDid, levelMarked, levelStars, levelOpen, worldDone, totalStars,
-    levelInfo: (w, n) => { const L = makeLevel(w, n); return { w, n, boss: L.boss, len: L.len, goals: goalTexts(L) }; },
+    levelInfo: (w, n) => { const L = makeLevel(w, n); return { w, n, boss: L.boss, len: L.len, goals: goalTexts(L), name: WORLDS[w].niveles[n] }; },
     startLevel: (w, n) => { if (state !== STATE.START && state !== STATE.OVER) return false; return startLevel(w, n); },
-    charIndexOf: (id) => CHARACTERS.findIndex((c) => c.id === id),
+    charIndexOf: (id) => CHARACTERS.findIndex((c) => c.id === id && !c.viejo),
     // pantalla de personajes (17/11/2026)
-    charList: () => CHARACTERS.slice(0, shownCount()).map((c, i) => ({
+    charList: () => CHARACTERS.slice(0, shownCount()).map((c, i) => (c.viejo ? null : {
       i, id: c.id, custom: !!c.custom, gris: c.id === "gris", open: charUnlocked(i), unlock: c.unlock || 0, premium: !!c.premium, price: c.price || 0, rar: c.rar || 0,
       name: c.custom ? (c.name || "TU PERSONAJE") : (c.name || "EL GRIS"),
       story: c.custom ? "Tu personaje, hecho por ti." : c.story || "El de siempre: gris y sin prisas.",
-      power: c.power || "", special: c.special || null, flag: flagName(flagOf(c)), ability: ABILITIES[c.id] || "",
-      outfits: c.custom || c.premium || c.id === "gris" ? [] : c.outfits.map((o, k) => ({ name: o.name, open: outfitUnlocked(k), pts: OUTFIT_PTS[k] })),
-      outfit: outfitIndex(c),
-    })),
+      power: c.special ? "Cada " + SPECIAL_EVERY + " bocados sale su objeto: " + (OBJETOS.find((o) => o.id === c.special) || { name: "" }).name + ", +5 puntos" : "",
+      special: c.special || null, flag: flagName(flagOf(c)), ability: ABILITIES[c.id] || "",
+    })).filter(Boolean),
     current: () => charIndex,
     pickChar: (i) => { viewChar(i); return charIndex === i; },
-    pickOutfit: (i, k) => { const c = CHARACTERS[i]; if (c && charUnlocked(i) && outfitUnlocked(k)) { setOutfit(c, k); return true; } return false; },
     customFree: () => customState() !== "aprobado",
     customData: () => customChar,
     drawCharTo: (cv, i, k) => {
-      const def = CHARACTERS[i]; if (!def) return;
+      const def = CHARACTERS[i] && CHARACTERS[i].viejo ? CHARACTERS[0] : CHARACTERS[i]; if (!def) return;
       const look = k == null ? (charUnlocked(i) ? worn(def) : dressed(def)) : dressed(def, k);
       const keep = ctx; ctx = cv.getContext("2d");
       try {
         ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, cv.width, cv.height);
         const z = cv.width / 120, h = cv.height / z; ctx.scale(z, z);
         if (def.kind === "dog") drawDog(58, h * 0.6, 0, worldT * 6, 1.55, "", look);
+        else if (look.baby) drawChar(look, 48, h * 0.72, 0, worldT * 6, 1.05, "");
         else if (look.kind === "critter") drawCritter(look, 60, h * 0.61, 0, worldT * 6, 1.65, "");
         else if (def.premium) drawChar(look, 54, h * (def.tall ? 0.75 : 0.71), 0, worldT * 6, def.tall ? 1.02 : 1.26, ""); // caben sus sombreros altos
         else drawChar(look, 57, h * 0.66, 0, worldT * 6, 1.3, "");
@@ -7516,10 +7565,10 @@
       try { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, cv.width, cv.height); const z = cv.width / 40; ctx.scale(z, z); drawFood(kind, 20, 20, 0, 0.8, false); }
       finally { ctx = keep; }
     },
-    charName: (id) => { const c = CHARACTERS.find((x) => x.id === id); return !c ? id : c.custom ? (c.name ? niceName(c.name) : "Tu personaje") : c.name ? niceName(c.name) : "El gris"; },
+    charName: (id) => { const c = CHARACTERS.find((x) => x.id === id && !x.viejo); return !c ? "" : c.custom ? (c.name ? niceName(c.name) : "Tu personaje") : c.name ? niceName(c.name) : "El gris"; },
     sfx: (n) => { try { if (snd[n]) snd[n](); } catch (e) {} },
     // Ajustes (16/11/2026)
-    VERSION: 57,
+    VERSION: 58,
     settings: () => ({ volMusica: musicOn ? Math.round(musicVol * 100) : 0, volEfectos: sfxOn ? Math.round(sfxVol * 100) : 0, ahorro: saveOn, calma: calmOn, musica: musicOn, efectos: sfxOn, vibracion: vibraOn, destellos: softFlash, calidadBaja: lowQ, descanso: restOn, nombre: store.get(NAME_KEY, "") || "", mejor: best }),
     setMusic: (on) => { setMusic(on); if (on) startMusic(); },
     setSfx,
@@ -7542,7 +7591,7 @@
     setQuality: (low) => { lowQ = low; store.set(QUALITY_KEY, low ? "baja" : "alta"); resize(); },
     nameProblem, setPlayerName,
     // vuelve a enseñar el tutorial: ahora mismo si se está en el inicio, o en la próxima partida
-    replayTutorial: () => { store.del(TUTORIAL_KEY); if (state === STATE.START) goReady(); },
+    replayTutorial: () => { if (state === STATE.START && tutorial) { resetRun(); tutorial.empieza(); setState(STATE.TUTO); } else store.del(TUTORIAL_KEY); },
     // borra todo lo que el juego guarda en este móvil (claves nuevas y antiguas)
     eraseLocal: () => {
       try {

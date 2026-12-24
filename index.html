@@ -14,6 +14,7 @@
 <link rel="apple-touch-icon" href="icons/icon-192.png" />
 <!-- la letra va dentro del juego (fonts/): se ve bien aunque no haya conexión -->
 <link rel="preload" href="fonts/LilitaOne-latin.woff2" as="font" type="font/woff2" crossorigin />
+<link rel="preload" href="fonts/Nunito-latin.woff2" as="font" type="font/woff2" crossorigin />
 <link rel="stylesheet" href="style.css" />
 </head>
 <body>
@@ -46,9 +47,10 @@
         <canvas id="creatorPreview" width="240" height="250"></canvas>
         <div class="cTopRight">
           <input id="creatorName" type="text" maxlength="12" autocomplete="off" placeholder="Su nombre" />
-          <p class="cNote">Se guarda en este móvil. Los animales y los gorros con 🔒 se desbloquean con tu récord.</p>
+          <button id="creatorDado" class="ghostBtn cDado" type="button">Uno al azar</button>
         </div>
       </div>
+      <div id="creatorTabs" class="tabs"><button type="button" data-t="cuerpo" class="on">Cuerpo</button><button type="button" data-t="ropa">Ropa</button><button type="button" data-t="objeto">Objeto</button></div>
       <div id="creatorRows" class="creatorRows"></div>
       <p id="creatorMsg" class="formMsg"></p>
       <div class="cBtns">
@@ -134,6 +136,7 @@
         <div class="setHead">Jugar</div>
         <div class="setRow"><span>Aviso de descanso<small>Al acabar una partida, tras media hora jugando</small></span><button type="button" data-set="descanso"></button></div>
         <div class="setRow"><span>Cómo se juega<small>Vuelve a ver el tutorial</small></span><button type="button" id="setTutorial">Ver</button></div>
+        <div class="setRow"><span>El cuento<small>Vuelve a ver cómo empieza</small></span><button type="button" id="setCuento">Ver</button></div>
         <div class="setHead">Tu cuenta</div>
         <div class="setRow"><span id="setAccTxt">Cuenta</span><button type="button" id="setAcc">Entrar</button></div>
         <div class="setRow setNameRow"><span>Tu nombre</span><input id="setName" type="text" maxlength="12" autocomplete="off" placeholder="Tu nombre" /><button id="setNameSave" type="button" class="on">Guardar</button></div>
@@ -174,19 +177,11 @@
   <!-- 17/11/2026: historia (historia.js) -->
   <div id="storyOverlay" class="overlay hidden">
     <div class="nameCard wideCard storyCard">
-      <div class="nameTitle">El viaje de los Panets</div>
+      <div class="nameTitle">La gran fiesta</div>
       <div id="stTotal" class="stTotal"></div>
       <div id="storyTabs" class="tabs stTabs"></div>
       <div id="storyBody" class="storyBody"></div>
       <button id="storyClose" class="ghostBtn" type="button">Volver</button>
-    </div>
-  </div>
-  <div id="taleBox" class="overlay taleBox hidden">
-    <div class="nameCard taleCard">
-      <canvas id="taleFriend" width="200" height="208"></canvas>
-      <div id="taleTitle" class="nameTitle"></div>
-      <p id="taleText"></p>
-      <button id="taleOk" class="bigBtn" type="button">¡Vamos!</button>
     </div>
   </div>
   <!-- 17/11/2026: retos (retos.js) -->
@@ -282,6 +277,8 @@
 <script src="pilares.js"></script>
 <script src="comidas.js"></script>
 <script src="musica.js"></script>
+<script src="tutorial.js"></script>
+<script src="cuento.js"></script>
 <script src="game.js"></script>
 <script src="extras.js"></script>
 <script src="progreso.js"></script>

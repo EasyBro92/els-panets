@@ -1,5 +1,5 @@
 // Progreso de Els Panets (17/11/2026): misiones diarias y semanal, 40 logros,
-// estadísticas y el álbum de las fotos de MJ. Todo se guarda en el móvil.
+// estadísticas y el álbum de fotos. Todo se guarda en el móvil.
 // Escucha los avisos que da game.js (ElsPanets.on) y usa las ventanas de extras.js.
 (function () {
   "use strict";
@@ -39,7 +39,7 @@
     { id: "especiales", txt: "Coge {n} objetos especiales", metas: [1, 2, 2], tipo: "suma" },
     { id: "racha", txt: "Haz una racha de {n} bocados seguidos", metas: [5, 7, 9], tipo: "max" },
     { id: "dorada", txt: "Cómete una empanadilla dorada", metas: [1], tipo: "suma" },
-    { id: "personajes", txt: "Juega con {n} personajes distintos", metas: [2, 2, 3], tipo: "suma" },
+    { id: "personajes", txt: "Juega con {n} personajes: el gris y el tuyo", metas: [2, 2, 2], tipo: "suma" },
     { id: "caja", txt: "Abre una caja sorpresa", metas: [1], tipo: "suma" },
   ];
   // los primeros días, misiones que cualquiera puede hacer (hasta la partida 20)
@@ -179,8 +179,8 @@
     ["bAll", "Colección completa", "Consigue todos los premios de la caja", 150, 2, "★", () => EP.boxComplete()],
     ["dd3", "Constante", "Coge el premio diario 3 días seguidos", 30, 0, "3", () => stats.rachaDiaria >= 3],
     ["dd7", "Fiel", "Coge el premio diario 7 días seguidos", 80, 2, "7", () => stats.rachaDiaria >= 7],
-    ["ft1", "¡Patata!", "Saca una foto con MJ", 20, 0, "1", () => stats.fotos >= 1],
-    ["chAll", "Todos los amigos", "Desbloquea todos los personajes", 100, 2, "★", () => EP.unlockedChars() >= EP.totalChars()],
+    ["ft1", "¡Patata!", "Saca una foto con el objeto Cámara", 20, 0, "1", () => stats.fotos >= 1],
+    ["chAll", "Todos los objetos", "Consigue los ocho objetos para tu personaje", 100, 2, "★", () => EP.objetos().every((o) => o.open)],
     ["cr", "A tu manera", "Crea tu propio personaje", 30, 0, "★", () => EP.hasCustom()],
     ["m1", "Mejorando", "Compra una mejora en la tienda", 20, 0, "1", () => Object.values(EP.upgrades()).some((v) => v > 0)],
     ["mMax", "A tope", "Sube un poder al nivel máximo", 100, 2, "★", () => Object.values(EP.upgrades()).some((v) => v >= EP.UPGRADE_COSTS.length)],
@@ -206,7 +206,7 @@
     } else for (const a of nuevos) toast("¡Logro: " + a[1] + "!", a[2] + " · +" + a[3] + " panets");
   }
 
-  // ---------- Álbum de las fotos de MJ ----------
+  // ---------- Álbum de fotos ----------
   const ALBUM_KEY = "elsPanetsAlbum", ALBUM_MAX = 12;
   let album = ls.get(ALBUM_KEY, []);
   if (!Array.isArray(album)) album = [];
@@ -295,16 +295,16 @@
         return `<div class="ach${has ? " has t" + a[4] : ""}"><div class="achBadge">${esc(a[5])}</div><b>${esc(a[1])}</b><small>${esc(a[2])}</small><span>+${a[3]}</span></div>`;
       }).join("") + "</div>";
     } else if (tab === "album") {
-      if (!album.length) { body.innerHTML = '<div class="aEmpty">Aún no hay fotos. Juega con MJ: cada 15 empanadillas sale su cámara y saca una foto.</div>'; return; }
+      if (!album.length) { body.innerHTML = '<div class="aEmpty">Aún no hay fotos. En «Crea tu personaje», pestaña «Objeto», elige la cámara: cada 15 bocados saca una foto.</div>'; return; }
       body.innerHTML = `<div class="mHead">${album.length} de ${ALBUM_MAX} fotos <small>· se guardan las últimas</small></div><div class="albumGrid">` +
         album.map((p, i) => `<button type="button" class="albumPic" data-pic="${i}"><img alt="" src="${p.img}"><small>${esc(p.lugar || "")} · ${esc(p.hora || "")}</small></button>`).reverse().join("") + "</div>";
     } else {
-      const fav = Object.entries(stats.personajes).sort((a, b) => b[1] - a[1])[0];
+      const fav = Object.entries(stats.personajes).filter(([id]) => EP.charName(id)).sort((a, b) => b[1] - a[1])[0];
       const rows = [
         ["Partidas", stats.partidas], ["Empanadillas comidas", stats.comidas], ["Puntos sumados", stats.puntos],
         ["Mejor récord", EP.best()], ["Mejor racha seguida", stats.mejorRacha], ["Tiempo jugando", fmtTime(stats.segundos)],
         ["Poderes cogidos", stats.poderes], ["Objetos especiales", stats.especiales], ["Filas de tres", stats.filas],
-        ["Empanadillas doradas", stats.doradas], ["Cajas abiertas", stats.cajas], ["Fotos de MJ", stats.fotos],
+        ["Empanadillas doradas", stats.doradas], ["Cajas abiertas", stats.cajas], ["Fotos", stats.fotos],
         ["Racha de días", stats.rachaDiaria], ["Logros", ACH.filter((a) => got[a[0]]).length + " / " + ACH.length],
       ];
       if (fav) rows.splice(3, 0, ["Personaje que más usas", EP.charName ? EP.charName(fav[0]) : fav[0]]);

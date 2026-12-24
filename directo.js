@@ -21,7 +21,8 @@ const GRID_WAIT = 12500;   // lo que espera una parrilla abierta desde que la ab
 const JOIN_LIMIT = 6600;   // con menos de esto para la salida, ya no se entra: se abre otra
 const LEAD = 4000;         // cuánto antes de la salida se quita la ventana y se ve la parrilla
 const BOT_NAMES = ["", "Robot Pau", "Robot Lola", "Robot Nil", "Robot Marta", "Robot Quim", "Robot Rita", "Robot Blai", "Robot Ona"];
-const BOT_CHARS = ["", "polo:1", "nuria:1", "maykel:0", "maria:2", "chaqueta:0", "pamela:1", "blanco:1", "deportista:2"];
+// el aspecto de cada robot, con los números de «Crea tu personaje» (el orden es SEL_KEYS, en game.js)
+const BOT_LOOKS = ["", "0.0.1.0.1.1.1.4.4.0.0.0.0", "0.1.0.2.4.3.0.0.0.2.0.0.0", "4.0.0.0.0.0.0.0.0.0.0.2.0", "0.1.3.1.0.1.0.3.3.1.0.3.0", "0.0.2.1.5.0.2.0.8.0.0.2.0", "2.0.0.0.0.0.0.0.0.0.0.9.0", "0.0.4.4.0.0.0.2.9.3.0.0.0", "15.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3"];
 
 let fb = null, offset = 0, synced = false, connected = false;
 let room = null; // { code, slot, tipo, data, round, view, wins, sent, table, ... }
@@ -225,7 +226,7 @@ function humans(d) { const j = (d && d.j) || {}; return SLOTS.filter((s) => j[s]
 // los puestos: la gente que hay y robots hasta llenar la parrilla
 function grid(d) {
   const hs = humans(d), out = hs.map((p) => ({ id: "s" + p.s, s: p.s, name: safeName(p), c: p.c, sel: p.x || "", me: p.s === room.slot }));
-  if (d && d.robots) { const want = room.tipo === "abierta" ? 5 : 4; for (const s of SLOTS) if (out.length < want && !hs.some((p) => p.s === s)) out.push({ id: "b" + s, s, bot: s, name: BOT_NAMES[s], c: BOT_CHARS[s], sel: "" }); }
+  if (d && d.robots) { const want = room.tipo === "abierta" ? 5 : 4; for (const s of SLOTS) if (out.length < want && !hs.some((p) => p.s === s)) out.push({ id: "b" + s, s, bot: s, name: BOT_NAMES[s], c: "propio", sel: BOT_LOOKS[s] }); }
   return out;
 }
 function onRoom(d) {
