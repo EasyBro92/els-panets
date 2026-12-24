@@ -12,8 +12,6 @@
   const NUMS_4 = [0, 1];
   const NUMS_5 = [[-6, -1], [-6, 1], [0, 0], [6, -1], [6, 1]];
   const NUMS_6 = [[-8, -3, 1.6], [-3, -9, 1.2], [4, -5, 1.5], [9, -1, 1.1], [-11, 3, 1.1], [2, 1, 1.3], [7, -10, 1]];
-  const NUMS_7 = [[-1.6, 5], [1.6, 5], [0, 7.6], [-1.6, 3], [1.6, 3], [0, 9.8]];
-  const NUMS_8 = [-0.7, -0.35, 0, 0.35, 0.7];
   const NUMS_9 = [[-7, -1, 2.4], [3, -3, 2], [6, 4, 2.6], [-3, 5, 1.8], [10, 0, 1.6]];
   const NUMS_10 = [[-5, 2], [1, 0], [5, -1], [-1, 6]];
   const NUMS_11 = [[-8, -4], [5, -2], [9, -5], [-2, -1]];
@@ -239,15 +237,14 @@
       tone(2600, 0.03, "square", 0.05, 0, 0.01);
       noise(0.05, 0.5, "bandpass", 1600, 0, 0.08);
     },
-    // vino: el corcho y unos glu-glu
-    cork() {
-      tone(520, 0.07, "sine", 0.25, -320);
-      noise(0.04, 0.4, "bandpass", 1400);
+    // mosto: la pajita y unos glu-glu
+    mosto() {
+      noise(0.09, 0.22, "bandpass", 900, 700);
       [0.13, 0.22, 0.31].forEach((d, i) => tone(300 - i * 40, 0.08, "sine", 0.18, -90, d));
     },
-    // tequila: tapón y un ¡olé! de tres notas
-    tequila() {
-      tone(520, 0.07, "sine", 0.25, -320);
+    // horchata: un sorbo y tres notas alegres
+    horchata() {
+      noise(0.09, 0.22, "bandpass", 900, 700);
       [659, 880, 1175].forEach((f, i) => tone(f, 0.12, "triangle", 0.15, 0, 0.09 + i * 0.07));
     },
     // poder cogido: subida rápida de notas
@@ -769,11 +766,13 @@
   // Para probar (solo en el ordenador): ?comidas=24 empieza con 24 empanadillas (a una del objeto especial)
   const START_EATEN = Number(QS.get("comidas")) || 0;
   const SPECIAL_EVERY = 15;
+  // 24/12/2026: para todas las edades, el vino es mosto, el tequila es horchata y la novia, una amiga. Sus
+  // claves de dentro no cambian: están en los vuelos y en los personajes que la gente ya tiene guardados.
   const SPECIALS = {
-    vino: { label: "¡VINO!", colors: ["#7b1e3a", "#c2185b", "#ffd166"] },
-    tequila: { label: "¡TEQUILA!", colors: ["#e8a93a", "#7cc243", "#ffffff"] },
+    vino: { label: "¡MOSTO!", colors: ["#7b2a6e", "#b457a0", "#ffd166"] },
+    tequila: { label: "¡HORCHATA!", colors: ["#fff3d6", "#e0a552", "#ffffff"] },
     camara: { label: "¡FOTO!", colors: ["#ffffff", "#c7ccd4", "#ffd23f"] },
-    novia: { label: "¡NOVIA NUEVA!", colors: ["#ff6fa5", "#ffd1e0", "#ffffff"] },
+    novia: { label: "¡AMIGA NUEVA!", colors: ["#ff6fa5", "#ffd1e0", "#ffffff"] },
     // 03/11/2026: los que no tenían objeto
     patomaquet: { label: "¡PA AMB TOMÀQUET!", colors: ["#e85a4a", "#f3dcaa", "#f0d25a"] },
     crema: { label: "¡CREMA CATALANA!", colors: ["#f2c66a", "#d98f2e", "#ffffff"] },
@@ -782,7 +781,7 @@
   };
   const specialEvery = (ch) => ch.specialEvery || SPECIAL_EVERY;
 
-  // ---------- El objeto «Novia» (02/11/2026) ----------
+  // ---------- El objeto «Amiga nueva» (02/11/2026) ----------
   // Cada una sale con piel, pelo, cara y ropa al azar; al cogerla vuela con tu personaje
   // hasta que llega la siguiente.
   const pickOf = (a) => a[Math.floor(Math.random() * a.length)];
@@ -808,7 +807,7 @@
     if (Math.random() < 0.25) g.hat = HAT(pickOf(["cap", "beret", "sunhat"]), pickOf(GIRL_COLORS));
     return g;
   }
-  let girlfriend = null;           // la novia que vuela contigo ahora
+  let girlfriend = null;           // la amiga que vuela contigo ahora
   const previewGirl = randomGirl(); // la que se ve en la pantalla de Prepárate
   const DOG_FOODS = ["empanada", "jamon", "queso", "huevo", "salchicha", "pollo", "pizza", "hueso"];
   // 05/12/2026: el gato come lo que le gusta a un gato
@@ -1437,10 +1436,10 @@
   const LEVELS_PER_WORLD = 8;
   // los objetos para tu personaje: con este récord, o acabando el capítulo «w» de la historia (-1: solo con récord)
   const OBJETOS = [
-    { id: "camara", name: "Cámara", art: "la cámara", pts: 5, w: 0 }, { id: "tequila", name: "Tequila", art: "el tequila", pts: 15, w: -1 },
+    { id: "camara", name: "Cámara", art: "la cámara", pts: 5, w: 0 }, { id: "tequila", name: "Horchata", art: "la horchata", pts: 15, w: -1 },
     { id: "patomaquet", name: "Pa amb tomàquet", art: "el pa amb tomàquet", pts: 20, w: 4 }, { id: "crema", name: "Crema catalana", art: "la crema catalana", pts: 25, w: 3 },
-    { id: "vino", name: "Vino", art: "el vino", pts: 30, w: -1 }, { id: "mangu", name: "Mangú", art: "el mangú", pts: 40, w: 1 },
-    { id: "novia", name: "Novia", art: "la novia", pts: 70, w: -1 }, { id: "biberon", name: "Biberón", art: "el biberón", pts: 80, w: 2 },
+    { id: "vino", name: "Mosto", art: "el mosto", pts: 30, w: -1 }, { id: "mangu", name: "Mangú", art: "el mangú", pts: 40, w: 1 },
+    { id: "novia", name: "Amiga nueva", art: "la amiga nueva", pts: 70, w: -1 }, { id: "biberon", name: "Biberón", art: "el biberón", pts: 80, w: 2 },
   ];
   const SPECIAL_GOALS = ["dorada", "sinPoderes", "racha", "filas"];
   function makeLevel(w, n) {
@@ -1836,8 +1835,8 @@
     vibrate(kind === "camara" ? [10, 40, 10] : 20);
     if (kind === "camara") { photoPending = true; snd.shutter(); }
     else if (kind === "novia" || kind === "patomaquet" || kind === "crema" || kind === "mangu" || kind === "biberon") snd.power();
-    else if (kind === "vino") snd.cork();
-    else snd.tequila();
+    else if (kind === "vino") snd.mosto();
+    else snd.horchata();
   }
 
   function addScore(n, x, y) {
@@ -3991,25 +3990,25 @@
     ctx.restore();
   }
 
-  // la chica que sale en el hueco: halo rosa, corazones y el cartel
+  // la chica que sale en el hueco: halo dorado, estrellas y el cartel
   function drawGirlPickup(g, x, y, size, glow) {
     ctx.save();
     ctx.translate(x, y);
     ctx.scale(size || 1, size || 1);
     if (glow) {
       const h = ctx.createRadialGradient(0, 0, 6, 0, 0, 44);
-      h.addColorStop(0, "rgba(255,160,200,0.7)"); h.addColorStop(1, "rgba(255,160,200,0)");
+      h.addColorStop(0, "rgba(255,226,120,0.75)"); h.addColorStop(1, "rgba(255,226,120,0)");
       ctx.fillStyle = h; ctx.beginPath(); ctx.arc(0, 0, 44, 0, Math.PI * 2); ctx.fill();
       for (let i = 0; i < 3; i++) {
         const a = worldT * 0.9 + i * 2.1;
-        drawHeart(Math.cos(a) * 30, Math.sin(a) * 26, 4.5, "#ff5c93");
+        drawStar(Math.cos(a) * 30, Math.sin(a) * 26, 8, "#ffd23f");
       }
     }
     drawHuman(g, 0, 8, 0, worldT * 5, 0.78, "");
     if (glow) {
-      ctx.fillStyle = "#ff4f8b"; ctx.strokeStyle = "#fff"; ctx.lineWidth = 2;
-      roundRect(-44, -48, 88, 18, 9); ctx.fill(); ctx.stroke();
-      text("NOVIA NUEVA", 0, -38.5, 12, "#fff");
+      ctx.fillStyle = "#1f7a6d"; ctx.strokeStyle = "#fff"; ctx.lineWidth = 2;
+      roundRect(-51, -49, 102, 20, 10); ctx.fill(); ctx.stroke();
+      text("AMIGA NUEVA", 0, -38.5, 12, "#fff");
     }
     ctx.restore();
   }
@@ -4023,6 +4022,7 @@
   }
 
   // ---------- Objetos especiales y comidas de Rim ----------
+  const UVAS = [[9, 9], [15, 9], [12, 14], [18, 13], [15, 18.5]], CHUFAS = [[9.5, 18.5, 0.3], [15.5, 16.5, -0.5]];
   function drawFood(kind, x, y, rot, size, glow, girl) {
     if (kind === "empanada" || !kind) { drawEmpanada(x, y, rot, size, glow); return; }
     if (DISH_IX[kind] != null) { COMIDAS.draw(ctx, DISH_IX[kind], x, y, rot, size, glow); return; }
@@ -4059,64 +4059,46 @@
       ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
       ctx.strokeStyle = OL; ctx.lineWidth = 2;
     };
+    // un vaso (de x1-x2 arriba a x3-x4 abajo) lleno de bebida, y una pajita de rayas
+    const vaso = (x1, x2, x3, x4, y1, y2, claro, oscuro, borde) => {
+      const g = ctx.createLinearGradient(x1, 0, x2, 0); g.addColorStop(0, claro); g.addColorStop(1, oscuro);
+      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x3, y2 - 2); ctx.quadraticCurveTo(x3, y2, x3 + 2.5, y2); ctx.lineTo(x4 - 2.5, y2); ctx.quadraticCurveTo(x4, y2, x4, y2 - 2); ctx.lineTo(x2, y1); ctx.closePath();
+      ctx.fillStyle = g; ctx.fill(); ctx.stroke();
+      ctx.fillStyle = borde; ctx.beginPath(); ctx.ellipse((x1 + x2) / 2, y1, (x2 - x1) / 2, 2.6, 0, 0, Math.PI); ctx.fill();
+    };
+    const pajita = (x1, y1, x2, y2, color) => {
+      ctx.strokeStyle = OL; ctx.lineWidth = 5.5; ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+      ctx.strokeStyle = "#fff"; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+      ctx.strokeStyle = color; ctx.lineCap = "butt";
+      for (let k = 0.45; k < 1; k += 0.18) { ctx.beginPath(); ctx.moveTo(lerp(x1, x2, k), lerp(y1, y2, k)); ctx.lineTo(lerp(x1, x2, k + 0.09), lerp(y1, y2, k + 0.09)); ctx.stroke(); }
+      ctx.lineCap = "round"; ctx.strokeStyle = OL; ctx.lineWidth = 2;
+    };
     switch (kind) {
       case "vino": {
-        ctx.rotate(0.25);
-        const g = ctx.createLinearGradient(-8, 0, 8, 0);
-        g.addColorStop(0, "#143a22"); g.addColorStop(0.45, "#2f7a48"); g.addColorStop(1, "#102e1b");
-        ctx.fillStyle = g;
-        ctx.beginPath();
-        ctx.moveTo(-3, -22); ctx.lineTo(3, -22); ctx.lineTo(3, -12);
-        ctx.quadraticCurveTo(8, -10, 8, -4); ctx.lineTo(8, 18); ctx.quadraticCurveTo(8, 21, 5, 21);
-        ctx.lineTo(-5, 21); ctx.quadraticCurveTo(-8, 21, -8, 18); ctx.lineTo(-8, -4);
-        ctx.quadraticCurveTo(-8, -10, -3, -12); ctx.closePath();
-        ctx.fill(); ctx.stroke();
-        ctx.fillStyle = "#7b1e3a";
-        roundRect(-3.8, -24, 7.6, 8, 1.5); ctx.fill(); ctx.lineWidth = 1.4; ctx.stroke();
-        ctx.fillStyle = "#f3e6c8";
-        roundRect(-6.5, 1, 13, 12, 2); ctx.fill();
-        ctx.strokeStyle = "#7b1e3a"; ctx.lineWidth = 1; ctx.stroke();
-        ctx.fillStyle = "#6a1b4d";
-        for (const [gx, gy] of NUMS_7) {
-          ctx.beginPath(); ctx.arc(gx, gy + 0.5, 1.3, 0, Math.PI * 2); ctx.fill();
+        // mosto: vaso bajo con zumo de uva, pajita y un racimo al lado
+        pajita(0, 4, 6, -23, "#5fae4a");
+        vaso(-10, 9, -9, 7, -8, 20, "#8d3c86", "#5b1c58", "#b565aa");
+        shine(-6, -1, -5, 15);
+        ctx.fillStyle = "#4f9a45"; ctx.lineWidth = 1.4;
+        ctx.beginPath(); ctx.moveTo(10, 5); ctx.quadraticCurveTo(13, -1, 19, 1); ctx.quadraticCurveTo(17, 7, 10, 5); ctx.closePath(); ctx.fill(); ctx.stroke();
+        for (const [ux, uy] of UVAS) {
+          ctx.fillStyle = "#7b2a6e"; ctx.beginPath(); ctx.arc(ux, uy, 3.4, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+          ctx.fillStyle = "rgba(255,255,255,0.55)"; ctx.beginPath(); ctx.arc(ux - 1, uy - 1.1, 0.9, 0, Math.PI * 2); ctx.fill();
         }
-        ctx.strokeStyle = OL;
-        shine(-5, -3, -5, 16);
         break;
       }
       case "tequila": {
-        // botella de cristal con tequila dorado, tapón de corcho y limón
-        ctx.fillStyle = "rgba(215,240,235,0.9)";
-        roundRect(-3.8, -14, 7.6, 10, 2); ctx.fill(); ctx.stroke();
-        ctx.fillStyle = "#b07a45";
-        roundRect(-4.8, -21, 9.6, 8, 2); ctx.fill(); ctx.stroke();
-        ctx.fillStyle = "rgba(215,240,235,0.9)";
-        roundRect(-10, -6, 20, 27, 5); ctx.fill(); ctx.stroke();
-        ctx.fillStyle = "#e8a93a";
-        roundRect(-8, 1, 16, 18, 4); ctx.fill();
-        ctx.fillStyle = "#fff8ec";
-        roundRect(-8, 5, 16, 10, 1.5); ctx.fill();
-        ctx.strokeStyle = "#c0392b"; ctx.lineWidth = 1; ctx.stroke();
-        // agave
-        ctx.fillStyle = "#3f8f4a";
-        for (const a of NUMS_8) {
-          ctx.save(); ctx.translate(0, 13.5); ctx.rotate(a);
-          ctx.beginPath(); ctx.moveTo(-1, 0); ctx.lineTo(0, -7); ctx.lineTo(1, 0); ctx.closePath(); ctx.fill();
-          ctx.restore();
-        }
-        ctx.strokeStyle = OL; ctx.lineWidth = 2;
-        roundRect(-10, -6, 20, 27, 5); ctx.stroke();
-        shine(-7, -2, -7, 17);
-        // rodaja de limón
-        ctx.fillStyle = "#7cc243";
-        ctx.beginPath(); ctx.arc(12, 16, 6, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-        ctx.fillStyle = "#d8f0a0";
-        ctx.beginPath(); ctx.arc(12, 16, 4, 0, Math.PI * 2); ctx.fill();
-        ctx.strokeStyle = "#7cc243"; ctx.lineWidth = 0.9;
-        for (let i = 0; i < 6; i++) {
-          const a = (i * Math.PI) / 3;
-          ctx.beginPath(); ctx.moveTo(12, 16); ctx.lineTo(12 + Math.cos(a) * 4, 16 + Math.sin(a) * 4); ctx.stroke();
-        }
+        // horchata: vaso alto y blanco, con su pajita y un fartón mojado dentro
+        pajita(-3, 4, -8, -24, "#e4572e");
+        ctx.save(); ctx.translate(5, -10); ctx.rotate(0.3);
+        ctx.fillStyle = "#e0a552"; roundRect(-4, -13, 8, 24, 4); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = "#fffaf0"; roundRect(-2, -11, 3.4, 14, 1.7); ctx.fill();
+        ctx.restore();
+        vaso(-9, 9, -7, 7, -9, 21, "#fffaf0", "#f0dfba", "#ffffff");
+        shine(-5.5, -2, -4.5, 16);
+        // chufas
+        ctx.lineWidth = 1.4;
+        for (const [ux, uy, ur] of CHUFAS) { ctx.fillStyle = "#a9713c"; ctx.beginPath(); ctx.ellipse(ux, uy, 3.8, 2.8, ur, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
         break;
       }
       case "camara": {
@@ -7568,7 +7550,7 @@
     charName: (id) => { const c = CHARACTERS.find((x) => x.id === id && !x.viejo); return !c ? "" : c.custom ? (c.name ? niceName(c.name) : "Tu personaje") : c.name ? niceName(c.name) : "El gris"; },
     sfx: (n) => { try { if (snd[n]) snd[n](); } catch (e) {} },
     // Ajustes (16/11/2026)
-    VERSION: 58,
+    VERSION: 59,
     settings: () => ({ volMusica: musicOn ? Math.round(musicVol * 100) : 0, volEfectos: sfxOn ? Math.round(sfxVol * 100) : 0, ahorro: saveOn, calma: calmOn, musica: musicOn, efectos: sfxOn, vibracion: vibraOn, destellos: softFlash, calidadBaja: lowQ, descanso: restOn, nombre: store.get(NAME_KEY, "") || "", mejor: best }),
     setMusic: (on) => { setMusic(on); if (on) startMusic(); },
     setSfx,
